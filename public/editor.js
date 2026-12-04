@@ -1439,8 +1439,10 @@ const FORMATS = [['PNG', 'png'], ['JPEG', 'jpeg'], ['WebP', 'webp'], ['SVG', 'sv
 $('#export-btn').onclick = (e) => {
   const id = selected ?? expanded[0]?.id;
   if (!id) return toast('Nada para exportar');
-  // .fig without a selection: the whole document
-  menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' && !selected ? `${label} — documento inteiro` : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
+  // .fig without a selection: the whole document; with several selected: all of them in one file
+  const n = selection().length;
+  const figNote = !selected ? ' — documento inteiro' : n > 1 ? ` — ${n} camadas` : '';
+  menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' ? label + figNote : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
 };
 // Right-click anywhere on the canvas: copy/paste, the link for agents, export, and a chat about the selection.
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); selectionMenu(e, true); });
@@ -1493,7 +1495,7 @@ $('#preview').onclick = async () => {
 
 // ---------------------------------------------------------------- export (also used by agents: TakeScreenshot/Export)
 export async function exportNode(id, format, { scale = 2, quality = 92, includeHtmlScaffold = true, includeLayerNames = true, includeLayerIds = false } = {}) {
-  if (format === 'fig') return exportFig(id ? [scene.node(id)] : scene.roots);
+  if (format === 'fig') return exportFig(id ? (isSel(id) ? selection() : [id]).map((i) => scene.node(i)) : scene.roots);
   const sn = scene?.node(id), hit = info(id);
   if (!sn || !hit) throw new Error(`Node not found on canvas: ${id}`);
   const [w, hh] = sn.dims();
