@@ -34,35 +34,55 @@ let reached = 0;
 const [pena, penaPort] = await listen((req, res) => { reached++; res.setHeader('access-control-allow-origin', '*'); res.end('secret'); });
 const [site, port] = await listen((req, res) => {
   if (req.url === '/jump') return res.writeHead(302, { location: `http://127.0.0.1:${penaPort}/` }).end();
+  if (req.url === '/data') return setTimeout(() => { res.setHeader('content-type', 'text/plain'); res.end('Carregado'); }, 250);
   res.setHeader('content-type', 'text/html');
-  res.end(`<title>Loja</title><body style="margin:0"><button style="position:absolute;left:0;top:0;width:100px;height:40px" onclick="this.textContent='Pronto'">Comprar</button>
+  res.end(`<title>Loja</title><body style="margin:0"><main><button style="position:absolute;left:0;top:0;width:100px;height:40px" onclick="this.textContent='Pronto'">Comprar</button>
     <input aria-label="Nome" style="position:absolute;left:0;top:60px;width:200px"><input type=password value="hunter22" aria-label="Senha" style="position:absolute;left:0;top:100px">
-    <select aria-label="Cor" style="position:absolute;left:0;top:140px"><option>Azul<option>Verde</select>
-    <button style="position:absolute;left:0;top:200px" onclick="document.title=confirm('Apagar?')">Apagar</button><a href="/outra" target="_blank" style="position:absolute;left:0;top:260px">Outra</a>`);
+    <select aria-label="Cor" style="position:absolute;left:0;top:140px"><option>Azul<option>Verde</select></main>
+    <aside><button style="position:absolute;left:0;top:200px" onclick="document.title=confirm('Apagar?')">Apagar</button><a href="/outra" target="_blank" style="position:absolute;left:0;top:260px">Outra</a></aside>
+    <div id="async"></div><script>fetch('/data').then(r=>r.text()).then(t=>document.getElementById('async').textContent=t)</script>`);
 });
 fs.mkdirSync(path.join(home, '.pena', 'servers'), { recursive: true });
 fs.writeFileSync(path.join(home, '.pena', 'servers', '1.json'), JSON.stringify({ url: `http://127.0.0.1:${penaPort}` }));
 
 let shown = 0;
 const browser = createBrowser({ onShow: () => shown++ });
-const tools = createTools({ file: path.join(home, 'a.pen'), browser: (name, args, { agent = 'x' }) => browser.tools[name](args, { key: agent, name: agent }) });
+const penFile = path.join(home, 'a.pen');
+fs.writeFileSync(penFile, JSON.stringify({ version: '2.21', children: [] }));
+const tools = createTools({ file: penFile, browser: (name, args, { agent = 'x' }) => browser.tools[name](args, { key: agent, name: agent }), browserState: browser.state });
 const call = async (name, args) => { const r = await callTool(tools, name, args); return { ...r, text: r.content.map((c) => c.text ?? '').join('\n') }; };
 const ok = async (name, args) => { const r = await call(name, args); assert.ok(!r.isError, `${name}: ${r.text}`); return r; };
 const ref = (tree, label) => `aria-ref=${new RegExp(`"${label}".*?\\[ref=(\\w+)\\]`).exec(tree)[1]}`;
 const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(`never happened: ${what}`); };
 
-const first = await call('browser_open', { url: `localhost:${port}`, _agent: 'A' });
+const first = await call('browser_open', { url: `localhost:${port}`, snapshot: true, _agent: 'A' });
 if (first.isError && /Executable|download|launch|Failed to/i.test(first.text)) { console.log(`browser skipped (no Chromium: ${first.text.split('\n')[0]})`); process.exit(0); }
 try {
   assert.ok(!first.isError && first.text.includes('"Loja"') && first.text.includes('1280x800'), first.text);
+  assert.ok(first.text.includes('Comprar') && first.text.includes('Carregado'), 'browser_open snapshot waits for SPA fetch and returns tree');
   assert.equal(shown, 1);
+
+  // get_app_state reports open browser tabs
+  const appState = JSON.parse((await ok('get_app_state', {})).content[0].text);
+  assert.equal(appState.browser?.active, 't1');
+  assert.equal(appState.browser?.tabs?.[0]?.title, 'Loja');
+
+  // scoped snapshot filters the tree to the requested container
+  const scoped = await ok('browser_snapshot', { selector: 'aside', _agent: 'A' });
+  assert.ok(scoped.text.includes('Apagar') && !scoped.text.includes('Comprar'), 'selector scopes the accessibility tree');
+
+  // stale aria-ref fails immediately instead of waiting for the 15 s timeout
+  const staleAt = Date.now();
+  const stale = await call('browser_act', { action: 'click', locator: 'aria-ref=stale999', _agent: 'A' });
+  assert.ok(stale.isError && /Stale ref/.test(stale.text) && Date.now() - staleAt < 2000, stale.text);
 
   let snap = await ok('browser_snapshot', { includeImage: true, save: 'images/ref.png', _agent: 'A' });
   assert.ok(snap.text.includes('Comprar') && !snap.text.includes('hunter22'), 'the typed password is masked');
   assert.ok(snap.content.some((c) => c.type === 'image') && fs.statSync(path.join(home, 'images/ref.png')).size > 1000);
   assert.ok((await call('browser_snapshot', { save: '../x.png' })).isError && (await call('browser_snapshot', { save: 'images/ref.png' })).isError, 'saves only new files in the .pen folder');
 
-  await ok('browser_act', { action: 'click', locator: ref(snap.text, 'Comprar'), _agent: 'A' });
+  const clicked = await ok('browser_act', { action: 'click', locator: ref(snap.text, 'Comprar'), snapshot: true, _agent: 'A' });
+  assert.ok(clicked.text.includes('Pronto'), 'browser_act snapshot returns updated tree');
   await ok('browser_act', { action: 'type', locator: ref(snap.text, 'Nome'), text: 'José', _agent: 'A' });
   assert.match((await ok('browser_act', { action: 'select', locator: ref(snap.text, 'Cor'), values: ['Verde'], _agent: 'A' })).text, /Selected: Verde/);
   assert.equal(JSON.parse((await ok('browser_evaluate', { expression: 'document.querySelector("button").textContent + document.querySelector("input").value', _agent: 'A' })).text), 'ProntoJosé');

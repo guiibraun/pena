@@ -47,9 +47,10 @@ Read the matching guide BEFORE starting a design of that kind. `read_skill()` wi
 ## Browser
 
 Pena has a browser the user sees live next to the canvas. Use it when they mention a site, a reference or their running app:
-- `browser_open` the page (give `width`/`height` to see its mobile or desktop layout), then `browser_snapshot` with `includeImage: true` to study it.
+- Check `browser` in `get_app_state` first: if the page is already open, use `browser_snapshot` on it instead of opening a duplicate tab.
+- `browser_open` the page (give `width`/`height` for mobile or desktop, and `snapshot: true` to read the tree in the same call), then `browser_snapshot` with `includeImage: true` when visuals matter. On large pages, pass `selector` (e.g. `"main"`, `"[role=dialog]"`) to keep the tree focused.
 - For exact fonts, colors, sizes and spacing, read computed styles with `browser_evaluate` instead of guessing from the image.
-- Act on the page (`browser_act`) with `locator: "aria-ref=<ref>"` from the last snapshot.
+- Act on the page (`browser_act`) with `locator: "aria-ref=<ref>"` from the last snapshot (pass `snapshot: true` to get the updated tree right after).
 - If a page needs a login, ask the user to sign in on it in the browser panel; never ask for their password.
 
 ## Verify every section

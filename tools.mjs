@@ -108,15 +108,17 @@ Object.assign(schemas, {
       width: z.number().optional().describe('Viewport width in CSS px. New tabs start at 1280x800.'),
       height: z.number().optional(),
       colorScheme: z.enum(['light', 'dark']).optional(),
+      snapshot: z.boolean().optional().describe('Also return the accessibility tree right away (saves a browser_snapshot call).'),
       tabId,
     },
   },
   browser_snapshot: {
     description:
       'Read the page: its address, problems (console errors, failed requests) and accessibility tree. Target an element in the other browser tools with ' +
-      'locator "aria-ref=<ref>" from this tree; refs die on navigation and on the next snapshot. includeImage shows you the page; ' +
-      'save writes a 2x PNG next to the .pen, to use as a reference or an image fill.',
+      'locator "aria-ref=<ref>" from this tree; refs die on navigation and on the next snapshot. Use selector on large pages to scope the tree to one container. ' +
+      'includeImage shows you the page; save writes a 2x PNG next to the .pen, to use as a reference or an image fill.',
     inputSchema: {
+      selector: z.string().optional().describe('Scope the accessibility tree to a matching container (e.g. "main", "[role=dialog]") on large pages.'),
       includeImage: z.boolean().optional().describe('Also return a screenshot. Default false: ask for it when the looks matter.'),
       fullPage: z.boolean().optional().describe('Screenshot the whole page instead of the visible part.'),
       save: z.string().optional().describe('Save the screenshot here, relative to the .pen file and inside its folder, e.g. "images/reference.png". Must not exist yet.'),
@@ -140,6 +142,7 @@ Object.assign(schemas, {
       button: z.enum(['left', 'right', 'middle']).optional(),
       clickCount: z.number().int().min(1).max(3).optional(),
       accept: z.boolean().optional().describe('dialog: default true.'),
+      snapshot: z.boolean().optional().describe('Also return the updated accessibility tree after acting.'),
       tabId,
     },
   },
@@ -283,6 +286,8 @@ return {
     const doc = open(file);
     const state = env.state?.() ?? {}, rects = state.rects ?? {};
     const frames = doc.children.filter((n) => !isConnection(n)).map((n) => ({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, width: n.width, height: n.height, ...(n.reusable && { reusable: true }), ...(n.placeholder && { placeholder: true }), ...(rects[n.id] && { rendered: { width: rects[n.id].w, height: rects[n.id].h } }) }));
+    const bs = env.browserState?.();
+    const browserTabs = bs?.tabs?.length ? { active: bs.active, tabs: bs.tabs.map(({ id, url, title, agent }) => ({ id, url, ...(title && { title }), ...(agent && { agent }) })) } : null;
     const summary = {
       file,
       selection: state.selection ?? [],
@@ -290,6 +295,7 @@ return {
       variables: Object.keys(doc.variables ?? {}).length,
       topLevel: frames,
       ...flowSummary(doc, frames), // prototype links between layers
+      ...(browserTabs && { browser: browserTabs }),
     };
     // the skill rides along: external agents (any MCP client) otherwise design without ever calling read_skill
     return [text(JSON.stringify(summary, null, 1)), text(`<pena-skill>\n${readSkill('SKILL.md')}\n</pena-skill>`), text(`<execute-documentation>\n${readSkill('execute.md')}\n\n${readSkill('schema.md')}\n</execute-documentation>`)];

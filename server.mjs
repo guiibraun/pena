@@ -892,7 +892,7 @@ const messagesFor = (ctx = {}) => {
 // The built-in browser (browser.mjs). `browser-show` opens its panel in the editor when an agent opens a page.
 const browser = createBrowser({ onShow: () => emit('browser-show', {}) });
 const useBrowser = (name, args, { agent = 'agente externo', conv } = {}) => browser.tools[name](args, { key: `${conv ?? ''}/${agent}`, name: agent, color: profileOf(agent)?.color });
-const tools = createTools({ browser: useBrowser, file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
+const tools = createTools({ browser: useBrowser, browserState: browser.state, file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
 
 // --- design-tool health -------------------------------------------------------------------------------------------
 // The design tools are a separate MCP process the agent's CLI spawns. When it doesn't come up, the turn runs with no
