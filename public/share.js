@@ -24,30 +24,31 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
   let allowComments = true, mode = 'canvas', replace = null; // replace: the id of this file's link to update in place, or null for a new one
 
   const refresh = () => {
+    allLabel.textContent = picked.size === screens.length ? 'Desmarcar todas' : 'Selecionar todas';
     count.textContent = `${picked.size} de ${screens.length} selecionadas${mode === 'present' && picked.size > 1 ? ' · arraste para reordenar' : ''}`;
     summary.textContent = picked.size === 1 ? '1 tela' : `${picked.size} telas`;
     if (publish) publish.disabled = !picked.size;
     let n = 0;
     for (const c of ordered) {
-      const on = mode === 'present' && picked.has(c.s.id);
+      c.box.checked = picked.has(c.s.id);
+      c.card.classList.toggle('off', !c.box.checked);
+      const on = mode === 'present' && c.box.checked;
       c.badge.textContent = on ? String(++n) : '';
       c.badge.hidden = !on;
       c.card.draggable = mode === 'present';
       c.card.classList.toggle('reorder', mode === 'present');
     }
   };
-  const boxes = [];
   let dragged = null;
   const grid = h('div', { class: 'share-grid' });
   const ordered = screens.map((s) => {
     const img = h('img', { alt: '' });
     const badge = h('span', { class: 'share-order', hidden: true });
-    const box = h('input', { type: 'checkbox', checked: picked.has(s.id), onchange: () => { picked[box.checked ? 'add' : 'delete'](s.id); card.classList.toggle('off', !box.checked); refresh(); } });
-    boxes.push(box);
+    const box = h('input', { type: 'checkbox', onchange: () => { picked[box.checked ? 'add' : 'delete'](s.id); refresh(); } });
     const card = h('label', { class: `share-card${picked.has(s.id) ? '' : ' off'}` },
       h('span', { class: 'share-thumb' }, img, badge),
       h('span', { class: 'share-name' }, box, h('span', { 'data-i18n-ignore': true }, h('b', {}, s.name), h('small', {}, `${Math.round(s.w)} × ${Math.round(s.h)}`))));
-    const item = { card, img, badge, s };
+    const item = { card, img, badge, box, s };
     card.ondragstart = (e) => {
       if (mode !== 'present') return e.preventDefault();
       dragged = item;
@@ -69,7 +70,12 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
   });
   grid.append(...ordered.map((c) => c.card));
   const cards = ordered;
-  const all = h('button', { class: 'btn', onclick: () => { for (const b of boxes) if (!b.checked) b.click(); } }, ic('list-checks'), 'Selecionar todas');
+  const allLabel = h('span', {});
+  const all = h('button', { class: 'btn', onclick: () => {
+    if (picked.size === screens.length) picked.clear();
+    else for (const s of screens) picked.add(s.id);
+    refresh();
+  } }, ic('list-checks'), allLabel);
 
   const panel = h('div', { class: 'share-options' });
   const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && !job && close() },
