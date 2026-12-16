@@ -7,6 +7,7 @@ import { initSkia, fonts } from './skia.js';
 import { Scene, nodeSVG, refreshShaderSources, shaderError } from './scene.js';
 import { createView } from './view.js';
 import { $, $$, h, ic, hydrateIcons, menu, busy as busyOverlay, loading, modelLabel, pickModel, pickEffort, pref, timeAgo, EFFORT_LABEL } from './ui.js';
+import { toggleBrowser } from './browser.js';
 import { brandIcon } from './brands.js';
 import { renderProps } from './props.js';
 import { slashSkills, agentsButton, agentsPref, designButtons, designPref } from './composer.js';
@@ -1041,8 +1042,9 @@ const canvasLeft = () => {
   const side = document.body.classList.contains('no-convs') ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side-w')) || 210;
   return document.body.classList.contains('no-chat') ? side + 25 : side + 210;
 };
+const canvasRight = () => (document.body.classList.contains('browser-open') ? $('#browser').offsetWidth + 18 : document.body.classList.contains('no-props') ? 20 : 290);
 function fitRect(x0, y0, x1, y1, single) {
-  const left = canvasLeft(), right = document.body.classList.contains('no-props') ? 20 : 290;
+  const left = canvasLeft(), right = canvasRight();
   const aw = innerWidth - left - right, ah = innerHeight - 100, ww = x1 - x0 || 1, wh = y1 - y0 || 1;
   const z = Math.min(single ? 4 : 1, 0.9 * Math.min(aw / ww, ah / wh));
   cam = { z, x: left + (aw - ww * z) / 2 - x0 * z, y: 60 + (ah - wh * z) / 2 - y0 * z };
@@ -1056,7 +1058,7 @@ export function fit(els = expanded.filter((n) => n.enabled !== false).map((n) =>
   const rr = Math.max(...rs.map((r) => r.right)), b = Math.max(...rs.map((r) => r.bottom));
   const [wx0, wy0] = [(l - cam.x) / cam.z, (t - cam.y) / cam.z];
   const [ww, wh] = [(rr - l) / cam.z, (b - t) / cam.z];
-  const left = canvasLeft(), right = document.body.classList.contains('no-props') ? 20 : 290;
+  const left = canvasLeft(), right = canvasRight();
   const aw = innerWidth - left - right, ah = innerHeight - 100;
   const z = Math.min(els.length === 1 ? 4 : 1, 0.9 * Math.min(aw / (ww || 1), ah / (wh || 1)));
   cam = { z, x: left + (aw - ww * z) / 2 - wx0 * z, y: 60 + (ah - wh * z) / 2 - wy0 * z };
@@ -1405,7 +1407,10 @@ function wrapInFrame(id) {
 }
 
 // ---------------------------------------------------------------- top bar
-$('#hide-props').onclick = () => document.body.classList.toggle('no-props');
+$('#hide-props').onclick = () => { // the browser sits where the properties go: asking for them closes it
+  if (document.body.classList.contains('browser-open')) return toggleBrowser(false), document.body.classList.remove('no-props');
+  document.body.classList.toggle('no-props');
+};
 const setConvs = (hidden) => { document.body.classList.toggle('no-convs', hidden); localStorage.setItem('pena.convsHidden', hidden ? '1' : ''); };
 setConvs(localStorage.getItem('pena.convsHidden') === '1');
 $('#list-hide').onclick = () => setConvs(true);
@@ -1419,6 +1424,7 @@ function setLinksHidden(v) {
 }
 $('#hide-links').onclick = () => setLinksHidden(!linksHidden);
 $('#hide-links').classList.toggle('on', linksHidden);
+$('#browser-btn').onclick = () => toggleBrowser();
 $('#hide-chat').onclick = () => document.body.classList.toggle('no-chat');
 $('#panels-toggle').onclick = () => document.body.classList.toggle('no-left');
 $('#go-dashboard').onclick = () => (location.href = '/dashboard');
@@ -2176,6 +2182,7 @@ events.addEventListener('agent', (e) => {
 // the app's own view of the design-tool connection (checked on startup and when the user reconnects)
 events.addEventListener('mcp', (e) => renderMcp(JSON.parse(e.data)));
 fetch('/api/mcp/health').then((r) => r.json()).then((s) => s.at && renderMcp(s)).catch(() => {});
+events.addEventListener('browser-show', () => toggleBrowser(true)); // an agent opened a page
 // which nodes an agent just wrote or read: cursor + flash on the canvas
 events.addEventListener('agent-nodes', (e) => presence?.nodes(JSON.parse(e.data)));
 // shaders in a subtree that fail to load or compile (drawn without them), so an agent's screenshot says why

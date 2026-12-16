@@ -36,6 +36,7 @@ import { importFigma, exportFigma } from './figma.mjs';
 import { readBrowserClipboard, importBrowserSnapshot } from './browser-import.mjs';
 import { ROOT, COMPILED } from './root.mjs';
 import * as headless from './headless.mjs';
+import { createBrowser } from './browser.mjs';
 
 let keptFigma = null; // a dashboard Figma import waiting for the editor
 let FILE; // the open .pen file; switchable at runtime (File > Open)
@@ -54,6 +55,7 @@ const groupBlock = (g) => (g?.brief ? `\n\nShared context for every chat in the 
 const SYSTEM = (group) => `You are a product designer working inside Pena, a visual design tool.
 You run inside the Pena app, in this chat: the user is already in Pena and sees the canvas. Never ask them to open Pena, reconnect the MCP or start a new chat. If your tool list has no pena tools, say that in one line and stop: Pena notices it and starts a new session on the next message.
 Design only through the pena MCP tools (get_app_state, execute, read_skill, spawn_agents, generate_image, upscale_image); never edit .pen files directly.
+Pena has a browser the user sees next to the canvas: open and use web pages with the browser_* tools (references, the project's running app, anything the user asks to see or do on a site).
 You may read the code of the project the .pen file belongs to, to match the real app, and change it when the user asks or the design needs it: use whatever file and search tools you have (or shell commands). Secrets such as .env files and keys are unreadable and can't be changed.
 Reply in the user's language with one or two short sentences about what you did.
 
@@ -288,7 +290,7 @@ const projectRoot = (dir) => {
   return fs.realpathSync(root); // the sandboxes match real paths (/private/var, not /var)
 };
 const SECRETS = ['.env', '.env.*', '*.key', '*.pem', '*.p12'];
-const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.config', '.netrc', '.docker', '.kube', '.pena/mcp.json'].map((d) => path.join(os.homedir(), d));
+const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.config', '.netrc', '.docker', '.kube', '.pena/mcp.json', '.pena/browser'].map((d) => path.join(os.homedir(), d));
 // Searching the code needs Bash (Claude Code has no Grep/Glob tools anymore). It only runs inside the OS sandbox
 // (macOS seatbelt): no network, writes only in the project, secrets untouchable. Elsewhere the agent gets no Bash.
 const SANDBOXED_BASH = process.platform === 'darwin';
@@ -701,7 +703,7 @@ const TOOLS_DOWN = /ferramentas de design|pena MCP|mcp__pena|server process exit
 // OpenCode's answer when the session never had the tool (it is not in that session's catalog)
 const NO_TOOL = /no tool named|is currently available|not available/i;
 // tools that only exist while the design-tool server is up (names arrive as mcp__pena__execute, pena_execute, pena.execute)
-const isDesignTool = (name) => /^(execute|get_app_state|read_skill|spawn_agents|get_node|read_chat|generate_image|upscale_image)$/.test(String(name ?? '').split(/[.:]/).pop());
+const isDesignTool = (name) => /^(execute|get_app_state|read_skill|spawn_agents|get_node|read_chat|generate_image|upscale_image|browser_\w+)$/.test(String(name ?? '').split(/[.:]/).pop());
 // a reply that says it could not use the design tools: the session's catalog never had them
 const TOOLS_DOWN_TEXT = new RegExp([
   'ferramentas?[^.\\n]{0,50}(n[ãa]o (est[ãa]o|est[áa]|foram|consegui|consigo|tenho|vejo)|fora do cat[áa]logo|indispon[íi]ve|sem acesso)',
@@ -848,7 +850,10 @@ const messagesFor = (ctx = {}) => {
   const st = (ctx.conv && liveChats.get(ctx.conv)) || currentState();
   return (st?.file && chats.byId(st.file, st.id)?.messages) || (FILE && chats.current(FILE)?.messages) || [];
 };
-const tools = createTools({ file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
+// The built-in browser (browser.mjs). `browser-show` opens its panel in the editor when an agent opens a page.
+const browser = createBrowser({ onShow: () => emit('browser-show', {}) });
+const useBrowser = (name, args, { agent = 'agente externo', conv } = {}) => browser.tools[name](args, { key: `${conv ?? ''}/${agent}`, name: agent, color: profileOf(agent)?.color });
+const tools = createTools({ browser: useBrowser, file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
 
 // --- design-tool health -------------------------------------------------------------------------------------------
 // The design tools are a separate MCP process the agent's CLI spawns. When it doesn't come up, the turn runs with no
@@ -955,6 +960,8 @@ const server = http.createServer(async (req, res) => {
       const q = new URL(req.url, 'http://x').searchParams;
       const json = (data) => (res.setHeader('content-type', 'application/json'), res.end(JSON.stringify(data)));
       if (url === '/mcp') return await remoteMcp(req, res);
+      // Only Pena's own pages use this API: any website open in a browser could otherwise post to it (it runs agents)
+      if (req.headers.origin && URL.parse(req.headers.origin)?.host !== req.headers.host) return res.writeHead(403).end('Forbidden origin');
       if (req.method === 'GET' && url === '/' && !FILE) return res.writeHead(302, { location: '/dashboard' }).end();
       if (req.method === 'GET' && (url === '/' || url === '/dashboard' || /^\/[\w-]+\.(js|html|css|svg)$/.test(url))) {
         const f = path.join(ROOT, 'public', url === '/' ? 'index.html' : url === '/dashboard' ? 'dashboard.html' : url);
@@ -1221,6 +1228,13 @@ const server = http.createServer(async (req, res) => {
         }));
       }
       if (req.url === '/stop' && req.method === 'POST') { currentState()?.running.forEach((c) => c.abort()); return res.end('ok'); }
+      if (url === '/browser/events') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        return req.on('close', browser.view(res));
+      }
+      if (url === '/browser/input' && req.method === 'POST') return json(await browser.input(JSON.parse(await body(req))));
+      if (url === '/browser/command' && req.method === 'POST') { await browser.command(JSON.parse(await body(req))); return res.end('ok'); }
+      if (url === '/browser/copy' && req.method === 'POST') return res.end(await browser.copy(q.has('cut')));
       if (req.url === '/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         clients.add(res);

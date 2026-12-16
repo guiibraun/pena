@@ -44,6 +44,14 @@ Read the matching guide BEFORE starting a design of that kind. `read_skill()` wi
   variant with a `connection` (see schema.md) so whoever implements it knows how they connect. For full state sets
   and flows read `guide/states-and-flows.md`.
 
+## Browser
+
+Pena has a browser the user sees live next to the canvas. Use it when they mention a site, a reference or their running app:
+- `browser_open` the page (give `width`/`height` to see its mobile or desktop layout), then `browser_snapshot` with `includeImage: true` to study it.
+- For exact fonts, colors, sizes and spacing, read computed styles with `browser_evaluate` instead of guessing from the image.
+- Act on the page (`browser_act`) with `locator: "aria-ref=<ref>"` from the last snapshot.
+- If a page needs a login, ask the user to sign in on it in the browser panel; never ask for their password.
+
 ## Verify every section
 
 After finishing each section (not only at the end), call `TakeScreenshot([frameId])` inside `execute`, look at the image and check:

@@ -11,6 +11,8 @@ const LABELS = { // pen.dev's kIe: [done, running]
   execute: ['Desenhou', 'Desenhando'], get_app_state: ['Leu o estado do editor', 'Lendo o estado do editor'],
   read_skill: ['Leu a skill', 'Lendo a skill'], spawn_agents: ['Iniciou agentes', 'Iniciando agentes'],
   generate_image: ['Gerou uma imagem', 'Gerando uma imagem'], upscale_image: ['Melhorou uma imagem', 'Melhorando uma imagem'],
+  browser_open: ['Abriu uma página', 'Abrindo uma página'], browser_snapshot: ['Leu a página', 'Lendo a página'], browser_act: ['Usou a página', 'Usando a página'],
+  browser_evaluate: ['Inspecionou a página', 'Inspecionando a página'], browser_wait_for: ['Esperou a página', 'Esperando a página'], browser_close: ['Fechou a página', 'Fechando a página'],
   get_style: ['Verificou estilos', 'Verificando estilos'], WebSearch: ['Pesquisou na web', 'Pesquisando na web'],
   web_search: ['Pesquisou na web', 'Pesquisando na web'], WebFetch: ['Leu uma página', 'Lendo uma página'],
   Read: ['Leu o anexo', 'Lendo o anexo'], shell: ['Rodou um comando', 'Rodando um comando'], ToolSearch: ['Preparou ferramentas', 'Preparando ferramentas'],
@@ -143,7 +145,7 @@ export function createChatLog({ log, strip, todosEl, onRunning = () => {}, onSto
     const c = (it.data = { ...it.data, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) });
     const done = c.status === 'done' || c.status === 'error' || (!live && c.status !== 'running');
     const [doneLabel, runLabel] = LABELS[c.name] ?? [c.name, c.name];
-    const desc = c.label ?? c.input?.description ?? (c.name === 'WebSearch' || c.name === 'web_search' ? c.input?.query : c.name === 'WebFetch' ? c.input?.url : null);
+    const desc = c.label ?? c.input?.description ?? (c.name === 'WebSearch' || c.name === 'web_search' ? c.input?.query : c.name === 'WebFetch' || c.name === 'browser_open' ? c.input?.url : null);
     if (desc) it.label.dataset.i18nIgnore = '';
     else it.label.removeAttribute('data-i18n-ignore');
     it.label.textContent = desc ?? t(done ? doneLabel : runLabel);

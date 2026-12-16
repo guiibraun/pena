@@ -76,6 +76,12 @@ Every agent may read and change the code of the project the `.pen` belongs to (i
 
 Antigravity answers to Pena's rules through ACP permission requests: Pena's tools, the MCP servers you gave Pena, reads and edits inside the project (never `.pen` files or secrets). `agy` reads the workspace without asking, so on macOS it also runs under a seatbelt profile that makes secrets unreadable, which is what lets it search with read-only shell commands (`ls`, `cat`, `grep`, `git status/diff/log`). Elsewhere it gets no shell and no search, and a `.env` in the folder of the `.pen` stays readable. Refusing any action ends the agent's turn, so everything else it tries (other commands, other MCP servers, questions) stops it. Pena's tools reach it as the MCP server `pena-agy`: a global `pena` in `~/.gemini/config/mcp_config.json` would otherwise take its place.
 
+## Browser
+
+Pena has a built-in browser (the compass in the top bar, opening in the right sidebar) that you and the agents share: ask for a reference, a site or your app on localhost and watch the agent open, read and use it, or click and type in the page yourself. While you are using a tab, agents wait for you.
+
+It follows [T3 Code](https://github.com/pingdotgg/t3code)'s server browser (MIT): `browser.mjs` runs a headless Chromium through Playwright, agents get the `browser_*` tools (`browser_open`, `browser_snapshot`, `browser_act`, `browser_evaluate`, `browser_wait_for`, `browser_close`) on accessibility snapshots with element refs, and the editor shows the page's live screencast. It uses your installed Chrome, Chromium, Edge or Brave (or `PENA_BROWSER=/path/to/chromium`) with its own profile, never yours; without one it downloads Chrome's headless shell (~110 MB) once to `~/.pena/tools`. Logins made in it stay in `~/.pena/browser`, which agents can't read as a file, but they do browse with those logins. Pages can't reach Pena's own API. No file uploads, downloads or HTTP sign-in prompts yet.
+
 ## How it works
 
 ```

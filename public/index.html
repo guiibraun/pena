@@ -223,6 +223,30 @@
   #list-show { display: none; } body.no-convs #list-show { display: inline-flex; }
   body.no-left #conv-sidebar, body.no-left #left, body.no-left #composer, body.no-left #titlebar, body.no-left #side-resize, body.no-left #chat-resize { display: none; } body.no-left #tools { left: 8px; top: 58px; } body.no-left #panels-toggle { left: 8px; }
 
+  /* browser (browser.js): the right sidebar, in place of the properties while it is open */
+  #browser { position: fixed; right: 8px; top: 8px; bottom: 8px; width: var(--browser-w, 560px); display: flex; flex-direction: column; gap: 6px; padding: 8px; z-index: 6; }
+  body.browser-open #props { display: none; } body.browser-open #topbar, body.browser-open #zoom { right: calc(16px + var(--browser-w, 560px)); }
+  body.browser-tight #topbar { display: none; } /* no room left over the canvas */
+  #browser[hidden], #browser [hidden], body.hide-ui #browser { display: none; }
+  #browser.wide { width: auto; left: 8px; z-index: 20; }
+  .b-grip { position: absolute; left: -4px; top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; } #browser.wide .b-grip { display: none; }
+  .b-row { display: flex; align-items: center; gap: 2px; } .b-row .field { flex: 1; height: 28px; margin: 0 4px; } .b-row .btn.icon { width: 28px; height: 28px; flex: none; }
+  .b-tabs { display: flex; flex: 1; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  .b-tab { display: flex; align-items: center; gap: 6px; flex: 0 1 170px; min-width: 72px; height: 28px; padding: 0 4px 0 8px; border-radius: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .b-tab:hover { background: #ffffff0a; } .b-tab.on { background: var(--input-soft); color: var(--fg-strong); }
+  .b-tab > span:not(.spinner) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-tab button { all: unset; display: grid; padding: 3px; border-radius: 5px; cursor: pointer; } .b-tab button:hover { background: var(--hover); } .b-tab button:focus-visible { outline: 1px solid var(--accent); }
+  .b-view { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #1f1f22; }
+  .b-view canvas { display: block; touch-action: none; background: #fff; }
+  .b-view:has(.b-keys:focus) { box-shadow: 0 0 0 1px var(--accent); }
+  .b-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
+  .b-pointer { position: absolute; display: flex; align-items: flex-start; pointer-events: none; opacity: 0; transition: left 0.18s ease-out, top 0.18s ease-out, opacity 0.2s; }
+  .b-pointer span { margin: 14px 0 0 -2px; padding: 1px 7px; border-radius: 8px; background: #18181b; font-size: 11px; white-space: nowrap; }
+  .b-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); background: #1f1f22; }
+  .b-note { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 12px; border-radius: 10px; background: #7f1d1dee; color: #fecaca; font-size: 12px; overflow-wrap: anywhere; }
+  .b-dialog { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(360px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--island); box-shadow: 0 12px 40px #000a; color: var(--fg-strong); overflow-wrap: anywhere; }
+  .b-dialog .b-row { justify-content: flex-end; }
+
   /* properties panel */
   .p-head { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); color: var(--fg-strong); }
   .p-head input { all: unset; flex: 1; min-width: 0; padding: 4px 6px; margin-left: -6px; border-radius: 6px; }
@@ -413,6 +437,7 @@
   <div class="sep"></div>
   <button class="btn" id="theme-btn" title="Pré-visualizar tema" data-icon="sun-moon"></button>
   <button class="btn" id="hide-links" title="Conexões entre telas (⇧L)" data-icon="spline"></button>
+  <button class="btn" id="browser-btn" title="Navegador" data-icon="compass"></button>
   <button class="btn" id="hide-chat" title="Painel do chat" data-icon="panel-left-close"></button>
   <button class="btn" id="hide-props" title="Painel de propriedades" data-icon="panel-right"></button>
 </div>
