@@ -9,3 +9,4 @@ src-tauri/icons-pack/
 src-tauri/gen/
 .env
 .env.*
+share/.wrangler/
