@@ -578,6 +578,7 @@ fn start_server(app: &AppHandle, file: Option<&Path>) -> Result<(String, Child),
     let mut child = cmd
         .args(file)
         .env("PENA_ROOT", root)
+        .env("PENA_SIDECAR", "1")
         .stdin(Stdio::piped()) // closes when we exit, even on a crash: the server then quits too
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

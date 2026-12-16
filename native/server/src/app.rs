@@ -723,7 +723,7 @@ pub fn shutdown() -> ! {
     std::process::exit(0)
 }
 
-pub async fn start(file_arg: Option<String>, port: u16) -> Result<()> {
+pub async fn start(file_arg: Option<String>, ports: &[u16], sidecar: bool) -> Result<()> {
     settings::init_path();
     let (sse, _) = broadcast::channel(4096);
     let store = Store::new(|p| emit("patch", p), || emit("doc", json!({})), |message| emit("save-error", json!({ "message": message })));
@@ -751,7 +751,12 @@ pub async fn start(file_arg: Option<String>, port: u16) -> Result<()> {
     });
     if let Some(f) = file_arg { if let Err(e) = open(&f) { eprintln!("Pena: cannot open {f}: {e}") } } // the dashboard instead of a crash
     let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into()); // 0.0.0.0 in the container
-    let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
+    let mut bound = Err(anyhow::anyhow!("no port"));
+    for &p in ports {
+        bound = tokio::net::TcpListener::bind((host.as_str(), p)).await.map_err(Into::into);
+        if bound.is_ok() { break }
+    }
+    let listener = bound?;
     let port = listener.local_addr()?.port();
     let _ = app().port.set(port);
     // Let external agents' MCP servers (Claude Code, Codex, ...) find the running app, like pen.dev's socket.
@@ -764,7 +769,13 @@ pub async fn start(file_arg: Option<String>, port: u16) -> Result<()> {
     });
     tokio::spawn(watch());
     tokio::spawn(mcp_check(false)); // know before the first turn whether the design tools can start at all
-    println!("Pena → http://localhost:{port}  ({})", file().map_or("dashboard".into(), |f| f.display().to_string()));
+    if sidecar {
+        println!("http://127.0.0.1:{port}");
+        // the app quit (or crashed): don't linger
+        tokio::spawn(async { let _ = tokio::io::copy(&mut tokio::io::stdin(), &mut tokio::io::sink()).await; shutdown() });
+    } else {
+        println!("Pena → http://localhost:{port}  ({})", file().map_or("dashboard".into(), |f| f.display().to_string()));
+    }
     let router = axum::Router::new().fallback(handle);
     axum::serve(listener, router).await?;
     Ok(())

@@ -1,6 +1,8 @@
 // Pena's native server. One binary, two modes:
 //   pena [file.pen]   the server (PORT, default 4500; HOST, default 127.0.0.1)
 //   pena mcp [file]   the stdio design-tool MCP server agent CLIs spawn
+// As the desktop app's sidecar (PENA_SIDECAR, set by src-tauri) it takes the first free of 4517-4519 (else any port),
+// prints its URL as the first line, and exits when the app closes stdin, like sidecar.mjs did.
 mod app;
 mod chat;
 mod mcp;
@@ -18,6 +20,7 @@ async fn main() -> anyhow::Result<()> {
     unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, 0) };
     let arg = std::env::args().nth(1);
     if arg.as_deref() == Some("mcp") { return mcp::stdio().await }
-    let port = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4500);
-    app::start(arg, port).await
+    let sidecar = std::env::var_os("PENA_SIDECAR").is_some();
+    let ports = if sidecar { vec![4517, 4518, 4519, 0] } else { vec![std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4500)] };
+    app::start(arg, &ports, sidecar).await
 }
