@@ -19,12 +19,37 @@ const LABELS = { // pen.dev's kIe: [done, running]
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 export const md = (s) => esc(s).replace(/```(\w*)\n?([\s\S]*?)```/g, '<pre><code>$2</code></pre>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
 // hover button that copies a message's raw text (markdown as written, not the rendered HTML)
-export const copyBtn = (get) => h('button', { class: 'copy-msg', title: t('Copy'), onclick: async () => {
-  const b = e.currentTarget;
-  await navigator.clipboard.writeText(get());
-  b.replaceChildren(ic('check', 12));
-  setTimeout(() => b.replaceChildren(ic('copy', 12)), 1200);
-} }, ic('copy', 12));
+export const copyBtn = (get) => {
+  let timer;
+  const button = h('button', { class: 'copy-msg', title: t('Copy'), 'aria-label': t('Copy'), onclick: async () => {
+    const text = get();
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      // Local HTTP and some webviews lack the async clipboard API.
+      const previous = document.activeElement;
+      const field = h('textarea', { value: text, style: { position: 'fixed', opacity: '0' } });
+      document.body.append(field);
+      try {
+        field.focus({ preventScroll: true });
+        field.select();
+        copied = document.execCommand('copy');
+      } catch { /* show failure below */ }
+      field.remove();
+      previous?.focus?.({ preventScroll: true });
+    }
+    clearTimeout(timer);
+    button.classList.add('feedback');
+    button.replaceChildren(ic(copied ? 'check' : 'x', 12), t(copied ? 'Copied' : 'Copy failed'));
+    timer = setTimeout(() => {
+      button.classList.remove('feedback');
+      button.replaceChildren(ic('copy', 12));
+    }, 1800);
+  } }, ic('copy', 12));
+  return button;
+};
 const dur = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 const num = (n) => (n == null ? '—' : n.toLocaleString(getLocale()));
 // a light highlighter for scripts (comments, strings, numbers, keywords), like pen.dev's

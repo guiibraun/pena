@@ -504,6 +504,7 @@ const add = (english, portuguese, ...sources) => {
   ['Don’t send the selection', 'Não enviar a seleção'],
   ['Use ⌘V to paste', 'Use ⌘V para colar'],
   ['Copied', 'Copiado'],
+  ['Copy failed', 'Falha ao copiar'],
   ['Search models…', 'Buscar modelos…'],
   ['Search variables', 'Buscar variáveis'],
   ['Nothing found', 'Nada encontrado'],
