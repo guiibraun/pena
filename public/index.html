@@ -377,6 +377,40 @@
   .todo { display: flex; align-items: center; gap: 6px; color: var(--fg); }
   .todo.completed .ic { color: #4ade80; } .todo.in_progress .ic { color: #60a5fa; } .todo.pending .ic { color: #71717a; }
   .todo.cancelled { text-decoration: line-through; opacity: 0.5; }
+  /* Comments of the share links (docs/v2/layout.pen 67-68) */
+  #rail-comments { position: relative; }
+  .cm-badge { position: absolute; top: 4px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--primary); color: var(--primary-foreground, #fff); font-size: 9px; line-height: 16px; font-weight: 700; box-shadow: 0 0 0 2px var(--card); }
+  .cm-badge:empty { display: none; }
+  #pane-comments .panel-title b { flex: 1; }
+  #cm-live { display: flex; align-items: center; gap: 5px; color: var(--muted-foreground); font-size: 12px; }
+  #cm-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted-foreground); } #cm-live i.on { background: #3fb950; } #cm-live:empty { display: none; }
+  .cm-tools { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 12px; border-bottom: 1px solid var(--border); }
+  #cm-link { height: 34px; padding: 0 8px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--background); color: var(--foreground); font: inherit; font-size: 13px; }
+  #cm-link[hidden] { display: none; }
+  .cm-filters { display: flex; gap: 6px; } .cm-filters .btn { height: 28px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+  .cm-filters .btn.on { background: var(--accent-bg); color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  #cm-list { flex: 1; overflow-y: auto; }
+  .cm-item { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+  .cm-item:hover { background: var(--secondary); } .cm-item.on { background: var(--accent-bg); }
+  .cm-line { display: flex; align-items: center; gap: 8px; min-width: 0; } .cm-line b { font-size: 12px; white-space: nowrap; } .cm-line small { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cm-text { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .cm-tag { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--muted-bg); }
+  .cm-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--primary); }
+  .cm-av { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 9px; font-weight: 700; }
+  .cm-empty { padding: 24px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; color: var(--muted-foreground); } .cm-empty p { margin: 0; }
+  .cm-pin { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 2px solid #fff; border-radius: 15px 15px 15px 3px; background: var(--primary); color: #fff; font: 700 11px var(--font-sans); box-shadow: 0 2px 8px #0006; pointer-events: auto; cursor: pointer; }
+  .cm-pin.on { width: 38px; height: 38px; border-radius: 19px 19px 19px 5px; outline: 3px solid var(--primary); outline-offset: 1px; }
+  .cm-pin.done { background: #3fb950; } .cm-pin.new::after { content: ''; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px #fff; }
+  .cm-pop { position: absolute; z-index: 7; width: 320px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: var(--popover); color: var(--foreground); border-radius: 14px; box-shadow: 0 12px 32px #00000050, inset 0 0 0 1px var(--border); cursor: default; user-select: text; -webkit-user-select: text; }
+  .cm-pop[hidden] { display: none; }
+  .cm-head { display: flex; align-items: center; gap: 2px; height: 44px; flex: none; padding: 0 6px 0 14px; border-bottom: 1px solid var(--border); } .cm-head b { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cm-msgs { display: flex; flex-direction: column; gap: 14px; padding: 14px; overflow-y: auto; }
+  .cm-msg { display: flex; gap: 10px; } .cm-msg > div { min-width: 0; } .cm-msg .cm-av { width: 24px; height: 24px; font-size: 10px; }
+  .cm-msg p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cm-resolved { display: flex; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 8px 10px; border-radius: var(--radius-md); background: #3fb95022; color: #3fb950; font-size: 12px; font-weight: 500; }
+  .cm-reply { display: flex; align-items: flex-end; gap: 8px; margin: 0 14px 14px; padding: 4px 4px 4px 12px; border-radius: var(--radius-lg); background: var(--background); box-shadow: inset 0 0 0 1px var(--input, var(--border)); }
+  .cm-reply textarea { flex: 1; min-height: 30px; max-height: 120px; padding: 6px 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: 13px; resize: none; outline: none; field-sizing: content; }
+  .cm-reply .send { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground, #fff); cursor: pointer; }
 </style>
 <link rel="stylesheet" href="/props.css" />
 <link rel="stylesheet" href="/overlays.css" />
@@ -408,6 +442,7 @@
   <button class="rail-btn" data-tab="components" title="Componentes" data-icon="component" data-size="19"><span>Componentes</span></button>
   <button class="rail-btn" id="rail-vars" title="Variáveis" data-icon="braces" data-size="19"><span>Variáveis</span></button>
   <button class="rail-btn" id="rail-browser" title="Navegador" data-icon="compass" data-size="19"><span>Navegador</span></button>
+  <button class="rail-btn" id="rail-comments" data-tab="comments" title="Comentários dos links" data-icon="message-circle" data-size="19"><span>Comentários</span><b class="cm-badge"></b></button>
   <div class="grow"></div>
   <button class="rail-btn" id="open-settings" title="Configurações (⌘,)" data-icon="settings" data-size="19"><span>Configurações</span></button>
 </nav>
@@ -462,6 +497,14 @@
     <label id="comp-search" class="field"><span data-icon="search" data-size="16"></span><input id="comp-q" placeholder="Buscar componentes" /></label>
     <div id="components"></div>
     <div class="panel-foot"><button class="btn outline" id="comp-vars" data-icon="braces">Ver variáveis</button></div>
+  </div>
+  <div class="pane" id="pane-comments">
+    <div class="panel-title"><b class="grow">Comentários</b><small id="cm-live"></small></div>
+    <div class="cm-tools">
+      <select id="cm-link" aria-label="Link"></select>
+      <div class="cm-filters"><button class="btn" id="cm-open"></button><button class="btn" id="cm-done"></button></div>
+    </div>
+    <div id="cm-list"></div>
   </div>
 </section>
 <div id="chat-resize" title="Arraste para redimensionar o painel"></div>

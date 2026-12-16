@@ -13,6 +13,7 @@ import { renderProps } from './props.js';
 import { slashSkills, agentsButton, agentsPref, designButtons, designPref } from './composer.js';
 import { openSettings } from './settings.js';
 import { openShare } from './share.js';
+import { createComments } from './comments.js';
 import { openExport } from './export.js';
 import { openPresentation } from './present.js';
 import { snapshotHtml } from './snapshot.js';
@@ -41,6 +42,7 @@ let cam = { x: 80, y: 80, z: 0.5 };
 const undo = [], redo = [];
 const open = new Set(); // expanded rows in the layers tree
 const canvas = $('#canvas'), world = $('#world'), overlay = $('#overlay');
+let comments = null; // share-link comments (comments.js): its pins ride on the overlay
 const isPath = (id) => id?.includes('/');
 const info = (id) => view.get(id);
 // The canvas is drawn by Skia (scene.js/view.js); there are no DOM elements per node. `elOf` returns a small
@@ -501,6 +503,7 @@ function drawOverlay({ remeasure = false } = {}) {
   extraRects.forEach((r, i) => r && nodes.push(place((extraBoxes[i] ??= h('div', { class: 'sel-box' })), toScreen(r)) && extraBoxes[i]));
   if (band) nodes.push(place(band.el, toScreen(band.r)) && band.el);
   nodes.push(...guideNodes(altDown && !band ? measureSegs() : guides));
+  if (comments) nodes.push(...comments.pins());
   if (selected && selRect) {
     const s = toScreen(selRect), n = info(selected)?.node;
     sel.box.className = `sel-box${isPath(selected) || n?._ref ? ' inst' : ''}`;
@@ -1567,7 +1570,7 @@ function encoderPool(signal, wasm) {
     close: () => { all.forEach((w) => w.terminate()); URL.revokeObjectURL(wasm); },
   };
 }
-async function buildSnapshot(ids, { signal, progress }) {
+async function buildSnapshot(ids, { signal, progress, comments: withComments }) {
   await document.fonts.ready;
   const font = await dataUrl(await (await fetch('/fonts/instrument-sans.woff2')).arrayBuffer(), 'font/woff2');
   const wasm = await fetch('/vendor/canvaskit.wasm?full', { signal });
@@ -1590,7 +1593,7 @@ async function buildSnapshot(ids, { signal, progress }) {
         } catch (e) { pool.release(w); throw e; }
         jobs.push(pool.encode(w, raw).then(async (bytes) => {
           const src = await dataUrl(bytes, 'image/webp');
-          items[i] = { x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '' };
+          items[i] = { id, x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '' };
           size += src.length;
           progress(++done, ids.length);
         }).catch((e) => { failure ??= e; }));
@@ -1599,7 +1602,7 @@ async function buildSnapshot(ids, { signal, progress }) {
       await Promise.all(jobs);
       if (failure) throw failure;
       if (size > SHARE_LIMIT) continue;
-      const html = snapshotHtml(docName(), items, { font });
+      const html = snapshotHtml(docName(), items, { font, comments: withComments });
       if (new Blob([html]).size <= SHARE_LIMIT) return html;
     }
     throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');
@@ -1612,7 +1615,7 @@ $('#share-btn').onclick = () => {
   const ids = picked.some((id) => !roots.includes(id)) ? picked : roots;
   if (!ids.length) return toast('Nada para compartilhar');
   const screens = ids.map((id) => { const b = scene.node(id).bounds(); return { id, name: info(id).node.name ?? id, w: b.w, h: b.h }; });
-  openShare({ name: docName(), screens, checked: picked.length ? picked : ids, thumb: (s) => shareImage(s.id, Math.min(1, 320 / s.w, 320 / s.h)), build: buildSnapshot, toast });
+  openShare({ name: docName(), screens, checked: picked.length ? picked : ids, thumb: (s) => shareImage(s.id, Math.min(1, 320 / s.w, 320 / s.h)), build: buildSnapshot, toast, onComments: showComments });
 };
 // Right-click anywhere on the canvas: copy/paste, the link for agents, export, and a chat about the selection.
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); selectionMenu(e, true); });
@@ -2258,6 +2261,15 @@ slashSkills($('#prompt'), (s) => { if (!skills.some((x) => x.name === s.name)) s
 
 // ---------------------------------------------------------------- live sync with the server
 const events = new EventSource('/events');
+comments = createComments({
+  rectOf: worldRectOf, nameOf: (id) => info(id)?.node.name ?? id, toScreen, redraw: () => drawOverlay(), toast, events,
+  center: (wx, wy) => { const r = canvas.getBoundingClientRect(), left = document.body.classList.contains('no-left') ? 0 : $('#left').getBoundingClientRect().right; cam = { ...cam, x: (left + r.right) / 2 - 160 - wx * cam.z, y: r.height / 2 - wy * cam.z }; applyCam(); },
+  ask: (text) => { activateChatTab(); $('#prompt').value = text; autoGrow(); $('#prompt').focus(); },
+});
+function showComments() {
+  const b = $('#rail [data-tab="comments"]');
+  if (!b.classList.contains('on') || document.body.classList.contains('no-left')) b.click();
+}
 let listTimer = 0;
 // The connection came back after a drop: patches may have been missed in between.
 let opened = false;

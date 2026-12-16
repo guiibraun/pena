@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import worker from './share/worker.js';
+import { Database } from 'bun:sqlite';
+import worker, { Comments } from './share/worker.js';
 import { snapshotHtml } from './public/snapshot.js';
 
 // Bun fixes os.homedir() at startup: run again inside a throwaway HOME, so the real ~/.pena is never touched
@@ -15,15 +16,72 @@ if (!process.env.PENA_SHARE_TEST) {
 assert.equal(os.homedir(), process.env.PENA_SHARE_TEST, 'the test must never touch the real ~/.pena');
 const share = await import('./share.mjs');
 
-const kv = new Map();
+// A Durable Object's ctx, faked: SQLite from Bun, sockets as plain objects that record what they were sent.
+const fakeCtx = () => {
+  const db = new Database(':memory:'), sockets = [];
+  const cursor = (rows) => ({ toArray: () => rows, one: () => rows[0] });
+  return {
+    sockets,
+    storage: {
+      sql: { exec: (q, ...b) => cursor(/^\s*SELECT/i.test(q) ? db.query(q).all(...b) : (db.run(q, b), [])) },
+      deleteAll: async () => { db.run('DELETE FROM c'); },
+    },
+    acceptWebSocket: (ws, tags) => sockets.push(Object.assign(ws, { tags })),
+    getWebSockets: () => sockets,
+    getTags: (ws) => ws.tags,
+  };
+};
+const socket = (tags = []) => ({ tags, got: [], send(s) { this.got.push(JSON.parse(s)); }, close() {}, serializeAttachment(v) { this.att = v; }, deserializeAttachment() { return this.att; } });
+
+const kv = new Map(), rooms = new Map();
 const env = {
   SHARE_TOKEN: 'secret',
   SNAPSHOTS: {
-    get: async (k) => kv.get(k)?.value ?? null,
-    put: async (k, v, o) => kv.set(k, { value: await new Response(v).text(), ttl: o?.expirationTtl }),
+    get: async (k, type) => (kv.has(k) ? (type === 'stream' ? new Response(kv.get(k).value).body : kv.get(k).value) : null),
+    getWithMetadata: async (k) => ({ value: kv.has(k) ? new Response(kv.get(k).value).body : null, metadata: kv.get(k)?.metadata ?? null }),
+    put: async (k, v, o) => kv.set(k, { value: await new Response(v).text(), ttl: o?.expirationTtl, metadata: o?.metadata }),
     delete: async (k) => kv.delete(k),
   },
+  COMMENTS: {
+    idFromName: (n) => n,
+    get: (id) => ({ fetch: (req, init) => {
+      const r = new Request(req, init);
+      if (r.method === 'DELETE') rooms.delete(id); // the real one wipes its storage
+      return new Response(r.method === 'DELETE' ? 'ok' : 'socket', { status: 200, headers: { 'x-owner': r.headers.get('x-pena-owner') ?? '' } });
+    } }),
+  },
 };
+
+// The comments object itself: who may do what, and what everyone connected hears
+{
+  const ctx = fakeCtx(), room = new Comments(ctx);
+  const viewer = socket(), app = socket(['owner']);
+  ctx.acceptWebSocket(viewer, []); ctx.acceptWebSocket(app, ['owner']);
+  const say = (ws, m) => room.webSocketMessage(ws, JSON.stringify(m));
+  say(viewer, { type: 'add', author: '', text: 'oi', screen: 's1', x: 1, y: 2 });
+  assert.equal(viewer.got.at(-1).type, 'error', 'a name is required');
+  say(viewer, { type: 'add', author: 'Marina', text: 'Sobe o botão', screen: 's1', x: 10, y: 20 });
+  const [c] = app.got.at(-1).comments;
+  assert.deepEqual([c.author, c.owner, c.screen, c.x, c.y, c.parent], ['Marina', 0, 's1', 10, 20, null]);
+  say(viewer, { type: 'add', author: 'Marina', text: 'sem tela' });
+  assert.equal(room.all().length, 1, 'a new thread needs a point on a screen');
+  say(app, { type: 'add', parent: c.id, text: 'Feito' });
+  const reply = room.all()[1];
+  assert.deepEqual([reply.author, reply.owner, reply.parent], ['Autor', 1, c.id]);
+  say(viewer, { type: 'add', parent: reply.id, author: 'M', text: 'x' });
+  assert.equal(room.all().length, 2, 'replies are one level deep');
+  say(viewer, { type: 'resolve', id: c.id, resolved: true });
+  say(viewer, { type: 'delete', id: c.id });
+  assert.equal(room.one(c.id).resolved, 0, 'viewers cannot resolve or delete');
+  say(app, { type: 'resolve', id: c.id, resolved: true });
+  assert.equal(room.one(c.id).resolved, 1);
+  say(viewer, { type: 'add', parent: c.id, author: 'Marina', text: 'Ainda não' });
+  assert.equal(room.one(c.id).resolved, 0, 'a new reply reopens the thread');
+  say(viewer, { type: 'hello', name: 'Marina' });
+  assert.deepEqual(app.got.at(-1), { type: 'viewers', names: ['Marina'] }, 'presence lists viewers, not the app');
+  say(app, { type: 'delete', id: c.id });
+  assert.equal(room.all().length, 0, 'deleting a thread takes its replies');
+}
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => worker.fetch(req, env) });
 const url = `http://127.0.0.1:${server.port}`;
 try {
@@ -34,9 +92,13 @@ try {
 
   share.configure({ url: `${url}/`, token: 'secret' });
   assert.ok(!JSON.stringify(share.status()).includes('secret'), 'the token never goes back to the page');
-  const html = snapshotHtml('A <b> "t"', [{ x: -10, y: 5, w: 100, h: 50, src: 'data:image/webp;base64,AA==', name: '"><script>x</script>' }]);
-  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('(100,50)'), html);
+  const html = snapshotHtml('A <b> "t"', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:image/webp;base64,AA==', name: '"><script>x</script>' }]);
+  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('(100,50,null)') && !html.includes('id="pop"'), html);
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); // the serialized viewer must parse
+  const withComments = snapshotHtml('t', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:,', name: '</script><b>' }], { comments: true });
+  const script = withComments.match(/<script>([\s\S]*)<\/script>/)[1];
+  assert.ok(withComments.includes('id="pop"') && !script.includes('</script><b>') && script.includes('"x":0,"y":0'), 'comment data cannot close the script');
+  new Function(script);
 
   const link = await share.publish(html, 'Tela');
   assert.equal(kv.get(link.id).ttl, undefined, 'links do not expire');
@@ -47,7 +109,24 @@ try {
   assert.equal(share.status().links[0].id, link.id);
   assert.equal((await fetch(link.url, { method: 'DELETE' })).status, 401, 'viewers cannot remove');
 
+  assert.equal((await fetch(`${link.url}/live`)).status, 426, 'live wants a WebSocket');
+  const ws = { headers: { upgrade: 'websocket' } };
+  assert.equal((await fetch(`${url}/s/${'1'.repeat(32)}/live`, ws)).status, 404);
+  assert.equal((await fetch(`${link.url}/live`, ws)).headers.get('x-owner'), '0');
+  assert.equal((await fetch(`${link.url}/live`, { headers: { upgrade: 'websocket', 'x-pena-owner': '1' } })).headers.get('x-owner'), '0', 'the owner flag never comes from the client');
+  assert.equal((await fetch(`${link.url}/live`, { headers: { upgrade: 'websocket', authorization: 'Bearer secret' } })).headers.get('x-owner'), '1');
+
+  // updating keeps the address; comments off closes the socket to viewers
+  const same = await share.publish('<p>v2</p>', 'Tela', { replace: link.id, comments: false, file: '/a.pen' });
+  assert.equal(same.id, link.id);
+  assert.equal(await (await fetch(link.url)).text(), '<p>v2</p>');
+  assert.equal(share.status().links.length, 1);
+  assert.equal((await fetch(`${link.url}/live`, ws)).status, 403);
+  await assert.rejects(share.publish('x', 'y', { replace: 'f'.repeat(32) }), /404/, 'only links that exist are updated');
+
+  rooms.set(link.id, true);
   await share.unpublish(link.id);
+  assert.ok(!rooms.has(link.id), 'removing a link wipes its comments');
   assert.equal((await fetch(link.url)).status, 404);
   assert.equal(share.status().links.length, 0);
 
@@ -64,6 +143,7 @@ try {
       const p = new URL(req.url).pathname;
       if (p === '/accounts') return Response.json({ success: true, result: cfState.accounts });
       if (p === '/accounts/acc2/workers/subdomain') return cfState.subdomain ? Response.json({ success: true, result: { subdomain: cfState.subdomain } }) : Response.json({ success: false }, { status: 404 });
+      if (p === '/accounts/acc2/workers/scripts' && req.method === 'GET') return Response.json({ success: true, result: cfState.uploaded ? [{ id: 'pena-share', migration_tag: 'v1' }] : [] });
       if (p === '/accounts/acc2/storage/kv/namespaces' && req.method === 'GET') return Response.json({ success: true, result: cfState.namespaces });
       if (p === '/accounts/acc2/storage/kv/namespaces' && req.method === 'POST') {
         const { title } = await req.json();
@@ -103,6 +183,9 @@ try {
     const secretBinding = cfState.uploaded.metadata.bindings.find((b) => b.name === 'SHARE_TOKEN');
     assert.match(secretBinding.text, /^[a-f0-9]{64}$/);
     assert.ok(cfState.uploaded.script.includes('env.SNAPSHOTS'));
+    assert.equal(cfState.uploaded.metadata.bindings.find((b) => b.name === 'COMMENTS').class_name, 'Comments');
+    assert.deepEqual(cfState.uploaded.metadata.migrations.new_sqlite_classes, ['Comments'], 'the first deploy creates the comments class');
+    assert.equal(done.commentsReady, true);
     const saved = fs.readFileSync(path.join(os.homedir(), '.pena', 'share.json'), 'utf8');
     assert.ok(!saved.includes('cf-api-tok'), 'the Cloudflare API token must never be persisted');
     assert.ok(saved.includes(secretBinding.text), 'the generated SHARE_TOKEN is saved');
@@ -110,6 +193,7 @@ try {
     // Re-running reuses the existing KV namespace instead of creating a duplicate
     await share.provision({ apiToken: 'cf-api-tok', accountId: 'acc2' }, cfApi);
     assert.equal(cfState.namespaces.length, 1);
+    assert.equal(cfState.uploaded.metadata.migrations, undefined, 'a Worker that has the class is not migrated again');
   } finally { cfServer.stop(true); }
 } finally { server.stop(true); }
 console.log('share ok');

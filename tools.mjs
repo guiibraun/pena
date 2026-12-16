@@ -82,6 +82,17 @@ export const schemas = {
     },
     annotations: { readOnlyHint: true },
   },
+  reply_comment: {
+    description:
+      'Answer a comment that people left on a share link of this file (the user sends them to you as "comment <id> on link <link>"). ' +
+      'Reply in the comment\'s language saying what you changed, and resolve it once the design is fixed. The reply is public to everyone with the link.',
+    inputSchema: {
+      link: z.string().describe('The link id.'),
+      comment: z.string().describe('The comment (thread) id.'),
+      text: z.string().optional().describe('Your reply. Omit to only resolve.'),
+      resolve: z.boolean().optional().describe('Mark the thread resolved.'),
+    },
+  },
   spawn_agents: {
     description:
       'Split a large design task across extra designer agents running in parallel (multiple screens, sections, variations). ' +
@@ -352,6 +363,13 @@ return {
   async read_chat(args) {
     if (!env.chat) return [text('read_chat is only available inside the Pena app.')];
     return [text(env.chat(args, { conv: args?._conv, file: args?._file }))];
+  },
+
+  async reply_comment({ link, comment, text: reply, resolve }) {
+    if (!env.comment) return [text('reply_comment is only available inside the Pena app.')];
+    if (reply) env.comment(link, { type: 'add', parent: comment, text: reply, author: 'Agente Pena' });
+    if (resolve) env.comment(link, { type: 'resolve', id: comment, resolved: true });
+    return [text(reply || resolve ? 'Done.' : 'Nothing to do: pass text and/or resolve.')];
   },
 
   async spawn_agents({ config, _agent, _conv }) {

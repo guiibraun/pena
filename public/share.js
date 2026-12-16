@@ -9,8 +9,9 @@ const CF_TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionG
   { key: 'workers_kv_storage', type: 'edit' },
 ]))}&accountId=*&zoneId=all&name=${encodeURIComponent('Pena Share')}`;
 
-// screens: [{ id, name, w, h }]; checked: ids ticked at the start; thumb(screen) → image url; build(ids) → the page
-export async function openShare({ name, screens, checked, thumb, build, toast }) {
+// screens: [{ id, name, w, h }]; checked: ids ticked at the start; thumb(screen) → image url; build(ids, opts) → the page;
+// onComments(): show the comments panel of this file
+export async function openShare({ name, screens, checked, thumb, build, toast, onComments }) {
   const picked = new Set(checked);
   const copy = (url) => navigator.clipboard.writeText(url).then(() => toast('Link copiado'), () => toast('Selecione o link e copie'));
   let job = null; // AbortController of the snapshot being prepared
@@ -20,6 +21,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
   const count = h('span', { class: 'share-count' });
   const summary = h('p', { class: 'share-summary' });
   let publish = null; // the primary button, while the panel shows it
+  let allowComments = true, replace = null; // replace: the id of this file's link to update in place, or null for a new one
 
   const refresh = () => {
     count.textContent = `${picked.size} de ${screens.length} selecionadas`;
@@ -121,7 +123,8 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
   const row = (link) => h('div', { class: 'share-link' },
     h('span', { class: 'share-link-text', 'data-i18n-ignore': true },
       h('a', { href: link.url, target: '_blank', rel: 'noopener' }, link.name || link.url),
-      link.expires && h('small', {}, new Date(link.expires).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }))),
+      h('small', {}, [link.at && new Date(link.at).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }), link.comments === false && 'sem comentários'].filter(Boolean).join(' · '))),
+    link.mine && link.comments !== false && onComments && h('button', { class: 'btn icon', title: 'Ver comentários', 'aria-label': 'Ver comentários', onclick: () => { close(); onComments(); } }, ic('message-circle')),
     h('button', { class: 'btn icon', title: 'Copiar link', 'aria-label': 'Copiar link', onclick: () => copy(link.url) }, ic('copy')),
     action({ class: 'btn icon', title: 'Despublicar', 'aria-label': 'Despublicar' }, [ic('trash-2')], async () => main(await api('DELETE', `/api/share?id=${link.id}`))));
 
@@ -134,15 +137,16 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
     bg.querySelector('.share-screens').inert = true;
     panel.replaceChildren(title(), section('Criando o link', bar, step, h('p', { class: 'st-note share-hint' }, 'Arquivos grandes podem levar um minuto. Fechar esta janela cancela.')), h('footer', {}, cancel));
     try {
+      const comments = state.commentsReady && allowComments;
       const html = await build(screens.filter((s) => picked.has(s.id)).map((s) => s.id), {
-        signal: ctl.signal,
+        signal: ctl.signal, comments,
         progress: (done, total) => { bar.max = total; bar.value = done; step.textContent = `${done} de ${total} telas prontas`; },
       });
       ctl.signal.throwIfAborted();
       bar.removeAttribute('value'); // indeterminate: the upload has no progress
       step.textContent = 'Enviando…';
       cancel.hidden = true; // once it is on its way, the link will exist
-      const link = await api('POST', '/api/share', { name, html });
+      const link = await api('POST', '/api/share', { name, html, comments, replace });
       done(link);
     } catch (e) {
       main(state);
@@ -162,7 +166,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
     panel.replaceChildren(title(),
       section('Link pronto',
         h('span', { class: 'share-ok' }, ic('check')),
-        h('p', { class: 'st-note', role: 'status' }, link.expires ? 'Este link vence em 7 dias. Para links sem prazo, atualize o Worker em “Trocar servidor”.' : 'Quem tiver o link vê as telas, sem poder editar. Fica no ar até você despublicar.'),
+        h('p', { class: 'st-note', role: 'status' }, link.expires ? 'Este link vence em 7 dias. Para links sem prazo, atualize o Worker em “Trocar servidor”.' : link.comments ? 'Quem tiver o link vê as telas e pode comentar. Os comentários chegam no painel Comentários.' : 'Quem tiver o link vê as telas, sem poder editar. Fica no ar até você despublicar.'),
         h('span', { class: 'st-control' }, url),
         h('a', { class: 'btn share-cf-btn', href: link.url, target: '_blank', rel: 'noopener' }, ic('external-link'), 'Abrir link')),
       h('footer', {},
@@ -175,12 +179,26 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
   function main(state) {
     if (!state.configured) return setup(state);
     error.textContent = '';
-    publish = h('button', { class: 'btn primary share-main', onclick: () => run(state) }, ic('link'), h('span', {}, 'Publicar e copiar link'));
+    for (const l of state.links) l.mine = l.file === state.file;
+    const mine = state.links.filter((l) => l.mine);
+    if (!mine.some((l) => l.id === replace)) replace = mine[0]?.id ?? null; // updating keeps the address and its comments
+    const label = h('span', {});
+    publish = h('button', { class: 'btn primary share-main', onclick: () => run(state) }, ic(replace ? 'refresh-cw' : 'link'), label);
+    label.textContent = replace ? 'Atualizar e copiar link' : 'Publicar e copiar link';
+    const toggle = h('input', { type: 'checkbox', class: 'st-switch', checked: allowComments, 'aria-label': 'Permitir comentários', onchange: () => { allowComments = toggle.checked; } });
+    const choice = (id, text, note) => h('label', { class: `share-choice${replace === id ? ' on' : ''}` },
+      h('input', { type: 'radio', name: 'share-target', checked: replace === id, onchange: () => { replace = id; main(state); } }),
+      h('span', {}, h('b', {}, text), h('small', {}, note)));
     panel.replaceChildren(title(),
-      section('Link', line('Acesso', 'Quem tiver o link'), line('Edição', 'Somente leitura')),
+      section('Link', line('Acesso', 'Quem tiver o link'),
+        state.commentsReady ? line('Comentários', toggle) : h('p', { class: 'st-note share-hint' }, 'Para receber comentários, atualize o Worker em “Trocar servidor” → Conectar automaticamente.')),
       state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row))) : null,
       h('button', { class: 'btn share-server', onclick: () => setup(state) }, 'Trocar servidor'),
-      h('footer', {}, error, summary, publish));
+      h('footer', {},
+        mine.length ? h('div', { class: 'share-choices' },
+          mine.slice(0, 3).map((l) => choice(l.id, `Atualizar “${l.name || 'link'}”`, 'Mesmo endereço. Os comentários continuam presos às telas.')),
+          choice(null, 'Criar um link novo', 'Endereço novo, começa sem comentários.')) : null,
+        error, summary, publish));
     refresh();
   }
 

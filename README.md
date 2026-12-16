@@ -102,6 +102,16 @@ bunx wrangler secret put SHARE_TOKEN          # paste it
 
 Then choose **Já tenho um Worker (manual)** in the **Compartilhar** dialog.
 
+### Comments
+
+With **Comentários** on, people with the link click **Comentar** and then a point on a screen to start a thread, and
+reply to others; their name is asked once and kept in their browser. Each link has its own Durable Object (SQLite, on
+the Workers free plan) that keeps the threads and pushes them live over a WebSocket to the page and to Pena. In Pena
+the **Comentários** panel lists them with pins on the canvas: reply, resolve, delete, or **Enviar ao agente**, which
+asks the agent to fix the design and then answer and resolve the thread (`reply_comment`). Publishing again can update
+the same link, so the address and its comments stay. A Worker deployed before comments existed needs **Trocar
+servidor → Conectar automaticamente** once.
+
 ## How it works
 
 ```

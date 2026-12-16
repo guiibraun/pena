@@ -5,4 +5,7 @@
   "compatibility_date": "2026-01-01",
   // no id: wrangler creates the namespace on the first deploy
   "kv_namespaces": [{ "binding": "SNAPSHOTS" }],
+  // comments: one Durable Object with its own SQLite per link
+  "durable_objects": { "bindings": [{ "name": "COMMENTS", "class_name": "Comments" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Comments"] }],
 }

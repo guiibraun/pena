@@ -708,7 +708,7 @@ const TOOLS_DOWN = /ferramentas de design|pena MCP|mcp__pena|server process exit
 // OpenCode's answer when the session never had the tool (it is not in that session's catalog)
 const NO_TOOL = /no tool named|is currently available|not available/i;
 // tools that only exist while the design-tool server is up (names arrive as mcp__pena__execute, pena_execute, pena.execute)
-const isDesignTool = (name) => /^(execute|get_app_state|read_skill|spawn_agents|get_node|read_chat|generate_image|upscale_image|browser_\w+)$/.test(String(name ?? '').split(/[.:]/).pop());
+const isDesignTool = (name) => /^(execute|get_app_state|read_skill|spawn_agents|get_node|read_chat|reply_comment|generate_image|upscale_image|browser_\w+)$/.test(String(name ?? '').split(/[.:]/).pop());
 // a reply that says it could not use the design tools: the session's catalog never had them
 const TOOLS_DOWN_TEXT = new RegExp([
   'ferramentas?[^.\\n]{0,50}(n[ãa]o (est[ãa]o|est[áa]|foram|consegui|consigo|tenho|vejo)|fora do cat[áa]logo|indispon[íi]ve|sem acesso)',
@@ -894,7 +894,7 @@ const messagesFor = (ctx = {}) => {
 // The built-in browser (browser.mjs). `browser-show` opens its panel in the editor when an agent opens a page.
 const browser = createBrowser({ onShow: () => emit('browser-show', {}) });
 const useBrowser = (name, args, { agent = 'agente externo', conv } = {}) => browser.tools[name](args, { key: `${conv ?? ''}/${agent}`, name: agent, color: profileOf(agent)?.color });
-const tools = createTools({ browser: useBrowser, browserState: browser.state, file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
+const tools = createTools({ browser: useBrowser, browserState: browser.state, file: () => FILE, doc: () => store.doc, execute: (args, rects) => store.execute(args, rects), render, state: () => ({ ...editorState, rects: editorRects }), spawn, chat: (args, ctx) => readChat(messagesFor(ctx), args), comment: share.comment, touched: (agent, nodes) => emit('agent-nodes', { agent: agent ?? 'agente externo', color: profileOf(agent)?.color, nodes }) });
 
 // --- design-tool health -------------------------------------------------------------------------------------------
 // The design tools are a separate MCP process the agent's CLI spawns. When it doesn't come up, the turn runs with no
@@ -1198,11 +1198,14 @@ const server = http.createServer(async (req, res) => {
         return json(chats.list(FILE));
       }
       // --- share links (read-only snapshots on the user's own Cloudflare Worker) ---
-      if (url === '/api/share' && req.method === 'GET') return json(share.status());
-      if (url === '/api/share' && req.method === 'POST') { const { html, name } = JSON.parse(await body(req)); return json(await share.publish(html, name)); }
-      if (url === '/api/share' && req.method === 'DELETE') return json(await share.unpublish(q.get('id')));
-      if (url === '/api/share/config' && req.method === 'POST') return json(share.configure(JSON.parse(await body(req))));
-      if (url === '/api/share/cloudflare' && req.method === 'POST') return json(await share.provision(JSON.parse(await body(req))));
+      if (url === '/api/share' && req.method === 'GET') return json({ ...share.status(), file: FILE });
+      if (url === '/api/share' && req.method === 'POST') { const { html, name, replace, comments } = JSON.parse(await body(req)); return json(await share.publish(html, name, { replace, comments, file: FILE })); }
+      if (url === '/api/share' && req.method === 'DELETE') return json({ ...await share.unpublish(q.get('id')), file: FILE });
+      if (url === '/api/share/config' && req.method === 'POST') return json({ ...await share.configureChecked(JSON.parse(await body(req))), file: FILE });
+      // comments made on the share links of the open file, live (an SSE `comments` event on every change)
+      if (url === '/api/comments' && req.method === 'GET') return json(share.comments(FILE, (id) => emit('comments', { id })));
+      if (url === '/api/comments' && req.method === 'POST') { const { link, ...msg } = JSON.parse(await body(req)); share.comment(link, msg); return json({ ok: true }); }
+      if (url === '/api/share/cloudflare' && req.method === 'POST') return json({ ...await share.provision(JSON.parse(await body(req))), file: FILE });
       // --- settings (providers, MCP) ---
       if (url === '/api/mcp/health') return json(mcpState);
       if (url === '/api/mcp/reconnect' && req.method === 'POST') return json(await mcpCheck({ reset: true }));
