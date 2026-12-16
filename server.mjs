@@ -1063,6 +1063,12 @@ const server = http.createServer(async (req, res) => {
         const own = rel.startsWith('goodies/') && !rel.split('/').includes('..') && library.penAppFile(`out/editor/${rel}`);
         return own ? res.end(own) : res.writeHead(404).end();
       }
+      // the UI's own fonts (Instrument Sans, JetBrains Mono), bundled so the app needs no network for them
+      if (req.method === 'GET' && /^\/fonts\/[\w-]+\.woff2$/.test(url)) {
+        res.setHeader('content-type', 'font/woff2');
+        res.setHeader('cache-control', 'max-age=31536000');
+        return res.end(fs.readFileSync(path.join(ROOT, 'public', url)));
+      }
       // Pena's shader library (public/shaders): listed in library.json; adding one copies it next to the .pen
       if (req.method === 'GET' && /^\/shaders\/[\w-]+\.(glsl|json)$/.test(url)) {
         res.setHeader('content-type', MIME[path.extname(url)]);

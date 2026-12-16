@@ -180,15 +180,12 @@ function build() {
     timer = setTimeout(() => post('command', { type: 'panel', width: els.view.clientWidth, height: els.view.clientHeight }).catch(() => {}), 150);
   }).observe(els.view);
 }
-// `width` is what the user chose; what is shown leaves room for the panels on the left and the top bar.
+// `width` is what the user chose; what is shown leaves the panels on the left and some canvas (240 px) in sight.
 let shownWidth = width;
 function fitWidth() {
   if (!events) return;
-  const bar = $('#topbar'), left = Math.max(0, ...['#tools', '#left'].map((s) => $(s).getBoundingClientRect().right));
-  document.body.classList.remove('browser-tight');
-  const room = innerWidth - left - bar.offsetWidth - 32;
-  shownWidth = Math.round(Math.max(360, Math.min(width, room)));
-  document.body.classList.toggle('browser-tight', room < 360);
+  const left = Math.max(0, ...['#rail', '#left'].map((s) => $(s).getBoundingClientRect().right));
+  shownWidth = Math.round(Math.max(360, Math.min(width, innerWidth - left - 240)));
   document.documentElement.style.setProperty('--browser-w', `${shownWidth}px`);
 }
 addEventListener('resize', fitWidth);

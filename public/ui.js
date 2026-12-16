@@ -191,10 +191,12 @@ export async function ensurePref() {
   if (m) savePref({ provider, model: m.id, effort: m.defaultEffort ?? m.efforts[0] });
   return pref();
 }
-export async function modelLabel() {
+// `effort: true` adds the reasoning level, for the single composer button: "Sonnet 5.5 · Alto".
+export async function modelLabel({ effort = false } = {}) {
   const p = await ensurePref(), models = await loadModels();
   const m = models[p.provider]?.find((x) => x.id === p.model);
-  return m?.name ?? accountList(models).find((a) => a.id === p.provider)?.name ?? PROVIDERS[p.provider] ?? 'Claude';
+  const name = m?.name ?? accountList(models).find((a) => a.id === p.provider)?.name ?? PROVIDERS[p.provider] ?? 'Claude';
+  return effort && m?.efforts.includes(p.effort) ? `${name} · ${t(EFFORT_LABEL[p.effort] ?? p.effort)}` : name;
 }
 // Reasoning effort levels as shown to you (the ids are what the CLIs take).
 export const EFFORT_LABEL = { none: 'Nenhum', minimal: 'Mínimo', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto', max: 'Máximo' };
@@ -203,22 +205,152 @@ const effortItems = (m, p, onChange, provider = p.provider) => (m?.efforts ?? []
   on: p.provider === provider && p.model === m.id && e === p.effort,
   run: () => (savePref({ provider, model: m.id, effort: e }), onChange?.()),
 }));
-// every model of your accounts, searchable; each one's reasoning levels in a submenu
+// Favorite models of the picker, same keys as hiddenModels ("account model-id").
+const favoriteModels = () => new Set(JSON.parse(localStorage.getItem('pena.favoriteModels') ?? '[]'));
+const PICKER_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity' };
+const pickerBrand = (provider) => {
+  const i = brandIcon(provider);
+  if (i && provider !== 'claude' && provider !== 'agy') i.style.backgroundColor = 'var(--foreground)'; // black-and-white marks follow the theme
+  return i ?? ic('bot');
+};
+// One panel for model and reasoning: providers on the left, searchable models on the right, effort levels below.
 export async function pickModel(anchor, onChange) {
-  const models = await loadModels(), p = pref(), hidden = hiddenModels();
-  const items = [];
-  for (const a of accountList(models)) {
-    const list = (models[a.id] ?? []).filter((m) => !hidden.has(`${a.id} ${m.id}`));
-    if (!list.length) continue;
-    const title = PROVIDERS[a.provider] ?? a.provider;
-    items.push({ head: a.provider === 'opencode' ? `${title} · seus provedores` : a.id === a.provider ? `${title} · sua assinatura` : `${title} · ${a.name}`, brand: a.provider });
-    for (const m of list)
-      items.push({ label: m.name, raw: true, on: p.provider === a.id && p.model === m.id, sub: effortItems(m, p, onChange, a.id), run: () => {
-        const effort = m.efforts.includes(p.effort) ? p.effort : m.defaultEffort ?? m.efforts[0];
-        savePref({ provider: a.id, model: m.id, effort }); onChange?.();
-      } });
+  if (openMenu?.anchor === anchor && openMenu.isConnected) return openMenu.close(); // the button toggles it
+  openMenu?.remove();
+  const models = await loadModels(), hidden = hiddenModels(), favs = favoriteModels();
+  const groups = accountList(models)
+    .map((a) => ({ ...a, label: a.id === a.provider ? PICKER_NAMES[a.id] ?? a.name : a.name, list: (models[a.id] ?? []).filter((m) => !hidden.has(`${a.id} ${m.id}`)) }))
+    .filter((a) => a.list.length);
+  let p = pref();
+  let tab = groups.some((a) => a.list.some((m) => favs.has(`${a.id} ${m.id}`))) ? null // null = Favoritos
+    : (groups.find((a) => a.id === p.provider) ?? groups[0])?.id ?? null;
+
+  const nav = h('div', { class: 'mp-nav' });
+  const input = h('input', { type: 'text', placeholder: 'Buscar modelo…', 'aria-label': 'Buscar modelo', spellcheck: 'false', autocomplete: 'off', oninput: () => drawList() });
+  const clear = h('button', { type: 'button', class: 'mp-clear', 'aria-label': 'Limpar busca', onclick: () => { input.value = ''; drawList(); input.focus(); } }, ic('x'));
+  const esc = h('kbd', {}, 'Esc');
+  const list = h('div', { class: 'mp-list' });
+  const effort = h('div', { class: 'mp-effort' });
+  const panel = h('div', { class: 'model-picker', role: 'dialog', 'aria-label': 'Modelo e raciocínio' },
+    h('div', { class: 'mp-catalog' }, nav,
+      h('div', { class: 'mp-results' }, h('label', { class: 'mp-search' }, ic('search'), input, esc, clear), list)),
+    effort);
+
+  const controller = new AbortController();
+  const close = () => {
+    controller.abort();
+    const hadFocus = panel.contains(document.activeElement);
+    panel.remove();
+    if (hadFocus) anchor.focus();
+  };
+  Object.assign(panel, { anchor, close });
+
+  const save = (provider, m, level) => {
+    savePref({ provider, model: m.id, effort: level });
+    p = pref();
+    onChange?.();
+  };
+  const select = (a, m) => {
+    save(a.id, m, m.efforts.includes(p.effort) ? p.effort : m.defaultEffort ?? m.efforts[0]);
+    close();
+  };
+  const toggleFav = (key, i) => {
+    if (!favs.delete(key)) favs.add(key);
+    localStorage.setItem('pena.favoriteModels', JSON.stringify([...favs]));
+    drawList();
+    ($$('.mp-star', list)[i] ?? input).focus();
+  };
+
+  function drawNav() {
+    const item = (id, icon, label, raw) => h('button', { type: 'button', class: `mp-provider${!input.value.trim() && tab === id ? ' on' : ''}`, 'aria-pressed': String(!input.value.trim() && tab === id),
+      onclick: () => { tab = id; input.value = ''; drawList(); $('.mp-provider.on', nav)?.focus(); } },
+      icon, h('span', raw ? { 'data-i18n-ignore': true } : {}, label));
+    nav.replaceChildren(item(null, ic('star'), 'Favoritos'),
+      ...groups.map((a) => item(a.id, pickerBrand(a.provider), a.label, true)),
+      h('button', { type: 'button', class: 'mp-provider mp-manage', onclick: () => { close(); import('./settings.js').then((s) => s.openSettings('agents')); } }, ic('settings'), h('span', {}, 'Gerenciar')));
   }
-  menu(anchor, items, { above: true, align: 'right', search: 'Buscar modelos…' });
+  function drawList() {
+    const q = input.value.trim().toLowerCase();
+    esc.hidden = !!q;
+    clear.hidden = !q;
+    drawNav();
+    const rows = [], out = [];
+    const head = (text, raw) => out.push(h('div', { class: 'mp-group', ...(raw && { 'data-i18n-ignore': true }) }, text));
+    if (q) {
+      for (const a of groups) {
+        const found = a.list.filter((m) => `${a.label} ${m.name} ${m.id}`.toLowerCase().includes(q));
+        if (!found.length) continue;
+        head(a.label, true);
+        for (const m of found) out.push(rows[rows.push([a, m]) - 1]);
+      }
+    } else if (tab === null) {
+      for (const a of groups) for (const m of a.list) if (favs.has(`${a.id} ${m.id}`)) rows.push([a, m]);
+      head('Favoritos');
+      out.push(...rows);
+    } else {
+      const a = groups.find((x) => x.id === tab);
+      head(a.label, true);
+      for (const m of a.list) rows.push([a, m]);
+      out.push(...rows);
+    }
+    let i = 0;
+    list.replaceChildren(...out.map((x) => {
+      if (!Array.isArray(x)) return x;
+      const [a, m] = x, key = `${a.id} ${m.id}`, on = p.provider === a.id && p.model === m.id, fav = favs.has(key), n = i++;
+      return h('div', { class: `mp-model${on ? ' on' : ''}` },
+        h('button', { type: 'button', class: 'mp-pick', 'aria-current': on && 'true', title: m.name, onclick: () => select(a, m) },
+          pickerBrand(a.provider), h('span', { 'data-i18n-ignore': true }, m.name), on && ic('check')),
+        h('button', { type: 'button', class: `mp-star${fav ? ' on' : ''}`, 'aria-pressed': String(fav), 'aria-label': fav ? 'Remover dos favoritos' : 'Adicionar aos favoritos', onclick: () => toggleFav(key, n) }, ic('star')));
+    }));
+    if (!rows.length) list.append(h('div', { class: 'mp-empty' },
+      !groups.length ? 'Nenhum modelo — verifique o login.' : q ? 'Nada encontrado' : 'Marque a estrela de um modelo para ele aparecer aqui.'));
+    list.scrollTop = 0;
+  }
+  function drawEffort() {
+    const m = models[p.provider]?.find((x) => x.id === p.model), efforts = m?.efforts ?? [];
+    effort.replaceChildren(ic('brain'), h('span', { class: 'mp-effort-label' }, 'Raciocínio'),
+      efforts.length
+        ? h('div', { class: 'mp-levels', role: 'group', 'aria-label': 'Raciocínio' }, efforts.map((e) => h('button', { type: 'button', class: e === p.effort ? 'on' : '', 'aria-pressed': String(e === p.effort),
+          onclick: () => { save(p.provider, m, e); drawEffort(); $('.mp-levels .on', effort)?.focus(); } }, EFFORT_LABEL[e] ?? e)))
+        : h('span', { class: 'mp-effort-none' }, 'Este modelo não tem níveis de raciocínio'));
+  }
+
+  panel.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // the editor's shortcuts
+    if (e.key === 'Escape') return e.preventDefault(), close();
+    const picks = $$('.mp-pick', list), at = picks.indexOf(document.activeElement);
+    if (e.key === 'Enter' && e.target === input) return e.preventDefault(), void (input.value.trim() && picks[0]?.click());
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && picks.length && (e.target === input || at >= 0)) {
+      e.preventDefault();
+      const next = at + (e.key === 'ArrowDown' ? 1 : -1);
+      (next < 0 ? input : picks[Math.min(next, picks.length - 1)]).focus();
+    }
+  });
+  const opts = { signal: controller.signal, capture: true };
+  addEventListener('pointerdown', (e) => {
+    if (!panel.isConnected) return controller.abort(); // another menu replaced it
+    if (!panel.contains(e.target) && !anchor.contains(e.target)) close();
+  }, opts);
+  addEventListener('keydown', (e) => {
+    if (!panel.isConnected) return controller.abort();
+    if (e.key === 'Escape' && !panel.contains(e.target)) e.stopPropagation(), close();
+  }, opts);
+
+  drawList();
+  drawEffort();
+  document.body.append(panel);
+  // above the button when it fits (the composer), otherwise below; pinned by that edge
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), up = r.top > panel.offsetHeight + 14 || r.top > innerHeight - r.bottom;
+    panel.style.left = `${Math.max(8, Math.min(r.left - 9, innerWidth - panel.offsetWidth - 8))}px`;
+    panel.style.top = up ? '' : `${r.bottom + 6}px`;
+    panel.style.bottom = up ? `${Math.max(8, innerHeight - r.top + 6)}px` : '';
+    panel.style.maxHeight = `${Math.max(160, (up ? r.top : innerHeight - r.bottom) - 14)}px`;
+  };
+  place();
+  addEventListener('resize', place, { signal: controller.signal });
+  openMenu = panel;
+  input.focus();
 }
 export async function pickEffort(anchor, onChange) {
   const models = await loadModels(), p = pref();

@@ -3,10 +3,94 @@
 <meta charset="utf-8" />
 <title>Pena</title>
 <link rel="stylesheet" href="/ui.css" />
+<script>document.documentElement.dataset.appearance = localStorage.getItem('pena.appearance') ?? 'dark';</script>
 <style>
+  /* Shell (docs/v2/layout.pen): top bar, icon rail, one docked panel on the left, the inspector on the right only with a
+     selection. The canvas stays full-window underneath (all pointer math is in window coordinates); --cl/--cr are the
+     edges of what is left of it, for the floating tools and zoom. */
+  :root { --chat-w: 284px; --top-h: 48px; --rail-w: 56px; --props-w: 272px; }
+  body { overflow: hidden; --cl: calc(var(--rail-w) + var(--chat-w)); --cr: var(--props-w); }
+  body.no-left { --cl: var(--rail-w); }
+  body.no-sel:not(.show-doc), body.no-props { --cr: 0px; }
+  body.browser-open { --cr: var(--browser-w, 560px); }
+
+  #titlebar { position: fixed; left: 0; right: 0; top: 0; height: var(--top-h); display: flex; align-items: center; gap: 8px; padding: 0 12px; z-index: 7; background: var(--card); border-bottom: 1px solid var(--border); }
+  #titlebar .btn { height: 32px; padding: 0 10px; color: var(--foreground); font-weight: 500; }
+  #titlebar .btn > .ic { color: var(--secondary-foreground); }
+  #titlebar .btn.icon { padding: 0; }
+  #titlebar .btn.on { background: var(--accent-bg); } #titlebar .btn.on > .ic { color: var(--primary); }
+  #titlebar .btn.brand { gap: 6px; padding: 0 8px; } #titlebar .btn.brand > .ic { color: var(--primary); }
+  #titlebar .btn.brand b { font-size: 15px; font-weight: 700; } #titlebar .btn.brand span .ic { color: var(--muted-foreground); }
+  #titlebar .sep { width: 1px; height: 20px; background: var(--border); }
+  #titlebar .grow { flex: 1; }
+  #docname { min-width: 0; max-width: 32vw; display: flex; align-items: center; height: 32px; padding: 0 6px; border-radius: var(--radius-md); color: var(--foreground); font-weight: 500; cursor: pointer; white-space: nowrap; }
+  #docname:hover { background: var(--secondary); }
+  #docname span { overflow: hidden; text-overflow: ellipsis; }
+  #save-state { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
+  #save-state.saving .ic { visibility: hidden; }
+
+  #rail { position: fixed; left: 0; top: var(--top-h); bottom: 0; width: var(--rail-w); display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; z-index: 6; background: var(--card); border-right: 1px solid var(--border); }
+  #rail .grow { flex: 1; }
+  .rail-sep { height: 1px; background: var(--border); flex: none; }
+  .rail-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 40px; flex: none; padding: 0; border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted-foreground); cursor: pointer; }
+  .rail-btn:hover { background: var(--secondary); color: var(--foreground); }
+  .rail-btn.on { background: var(--accent-bg); color: var(--primary); }
+  .rail-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .rail-btn span { display: none; font-size: 11px; }
+  /* with the panel folded there is room for the names (the 1024 px layout) */
+  body.no-left { --rail-w: 88px; } body.no-left .rail-btn { height: 56px; } body.no-left .rail-btn span { display: block; }
+  body.no-left .rail-btn.on:not(#rail-browser) { background: none; color: var(--muted-foreground); }
+
+  #left { position: fixed; left: var(--rail-w); top: var(--top-h); bottom: 0; width: var(--chat-w); display: flex; flex-direction: column; z-index: 5; overflow: hidden; background: var(--sidebar); border-right: 1px solid var(--border); }
+  #chat-resize { position: fixed; z-index: 6; width: 6px; top: var(--top-h); bottom: 0; left: calc(var(--rail-w) + var(--chat-w) - 3px); cursor: ew-resize; touch-action: none; }
+  #chat-resize:hover, #chat-resize.drag { background: linear-gradient(var(--primary), var(--primary)) center / 2px 100% no-repeat; }
+  .pane { flex: 1; min-height: 0; overflow: auto; display: none; }
+  .pane.on { display: flex; flex-direction: column; }
+  .panel-head { display: flex; align-items: center; gap: 4px; height: 52px; flex: none; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); }
+  .panel-head .grow { flex: 1; min-width: 0; color: var(--foreground); font-size: 13px; font-weight: 600; }
+  .panel-head .btn.icon { width: 28px; height: 28px; }
+  #pane-history .panel-head { padding-left: 8px; }
+  .btn.soft { height: 32px; padding: 0 8px; background: var(--muted-bg); color: var(--foreground); font-weight: 500; }
+  .btn.soft > .ic { color: var(--secondary-foreground); }
+  .panel-title { display: flex; align-items: center; height: 56px; flex: none; padding: 0 16px; } .panel-title b { color: var(--foreground); font-size: 15px; font-weight: 700; }
+  .panel-foot { flex: none; padding: 12px 16px; border-top: 1px solid var(--border); }
+  .panel-foot .btn { width: 100%; justify-content: flex-start; }
+  .panel-foot .btn.outline { justify-content: center; }
+  #conv-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0; border: 0; background: none; color: var(--muted-foreground); cursor: pointer; }
+  #conv-name { min-width: 0; max-width: 100%; field-sizing: content; border: 0; outline: none; background: none; color: var(--foreground); font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; pointer-events: none; }
+  #conv-title:hover #conv-name { color: var(--primary); }
+  #pin-chat { visibility: hidden; } #chat-head:hover #pin-chat, #pin-chat.pinned { visibility: visible; }
+  #pin-chat.pinned { color: var(--primary); }
+  #list-search, #layer-search { margin: 12px 16px 8px; height: 36px; flex: none; background: var(--muted-bg); box-shadow: inset 0 0 0 1px var(--border); }
+  #layer-search { margin-top: 0; }
+  #list-search input, #layer-search input { font-size: 13px; }
+  #convs { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; }
+  #new-group { color: var(--foreground); }
+
+  #props { position: fixed; right: 0; top: var(--top-h); bottom: 0; width: var(--props-w); overflow: auto; z-index: 5; padding-bottom: 12px; background: var(--sidebar); border-left: 1px solid var(--border); }
+  body.no-sel:not(.show-doc) #props, body.no-props #props, body.browser-open #props { display: none; }
+
+  /* centered in the canvas, less the zoom on its right */
+  #tools { position: fixed; bottom: 20px; left: calc(var(--cl) + (100vw - var(--cl) - var(--cr) - 190px) / 2); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 6px; z-index: 5; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 6px 20px #00000040; }
+  #tools .btn { width: 36px; height: 36px; padding: 0; border-radius: var(--radius-lg); color: var(--secondary-foreground); }
+  #tools .btn.on { background: var(--primary); color: var(--primary-foreground); }
+  #tools .split, #zoom .split { width: 1px; height: 20px; margin: 0 4px; background: var(--border); }
+  #zoom { position: fixed; right: calc(var(--cr) + 28px); bottom: 24px; height: 40px; display: flex; align-items: center; gap: 2px; padding: 4px; z-index: 5; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+  #zoom .btn { height: 32px; } #zoom .btn.icon { width: 32px; }
+  #zoom .pct { min-width: 48px; padding: 0 4px; font: 12px var(--font-mono); color: var(--foreground); }
+  #zoom-fit { color: var(--foreground); font-weight: 500; }
+  /* not enough room for both on one line: the zoom drops its label, then sits above the tools */
+  @media (max-width: 1180px) { #zoom-fit { font-size: 0; gap: 0; } }
+  @media (max-width: 1300px) { body:not(.no-left):not(.no-sel) #zoom, body:not(.no-left).show-doc #zoom { bottom: 84px; } }
+
+  body.hide-ui #titlebar, body.hide-ui #rail, body.hide-ui #left, body.hide-ui #chat-resize, body.hide-ui #tools, body.hide-ui #props, body.hide-ui #zoom { display: none; }
+  body.no-left #left, body.no-left #chat-resize { display: none; }
+
+  /* browser (browser.js): the right sidebar, in place of the properties while it is open */
+  #browser { position: fixed; right: 0; top: var(--top-h); bottom: 0; width: var(--browser-w, 560px); display: flex; flex-direction: column; gap: 6px; padding: 8px; z-index: 6; background: var(--sidebar); border-left: 1px solid var(--border); }
+  #browser.wide { width: auto; left: var(--rail-w); z-index: 20; }
   :root { --side-w: 210px; --chat-w: 356px; }
   body { overflow: hidden; }
-  /* canvas fills the window; UI floats on top as islands (pen.dev layout) */
   #canvas { position: fixed; inset: 0; overflow: hidden; background: var(--canvas); cursor: default; user-select: none; -webkit-user-select: none; }
   #canvas [contenteditable] { user-select: text; -webkit-user-select: text; }
   #canvas.tool-hand, #canvas.panning { cursor: grab; }
@@ -43,35 +127,12 @@
   .link-handle { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); pointer-events: auto; cursor: crosshair; box-sizing: border-box; }
   .link-handle:hover { background: var(--accent); }
 
-  #titlebar { position: fixed; left: 8px; top: 8px; width: 356px; height: 42px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 14px; z-index: 5; }
-  #titlebar .logo { display: flex; align-items: center; gap: 6px; color: var(--fg-strong); font-weight: 600; font-size: 15px; padding-right: 6px; }
-  #titlebar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
-  #docname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 8px; color: var(--fg-strong); cursor: pointer; overflow: hidden; white-space: nowrap; }
-  #docname:hover { background: var(--hover); }
-  #docname span { overflow: hidden; text-overflow: ellipsis; }
 
-  #conv-sidebar { position: fixed; left: 8px; top: 58px; bottom: 8px; width: var(--side-w); display: flex; flex-direction: column; z-index: 5; overflow: hidden; }
-  #left { position: fixed; left: calc(16px + var(--side-w)); top: 58px; bottom: calc(var(--composer-h, 91px) + 16px); width: var(--chat-w); display: flex; flex-direction: column; z-index: 5; overflow: hidden; }
-  #side-resize, #chat-resize { position: fixed; z-index: 6; width: 6px; cursor: ew-resize; touch-action: none; }
-  #side-resize { top: 58px; bottom: 8px; left: calc(9px + var(--side-w)); }
-  #chat-resize { top: 58px; bottom: calc(var(--composer-h, 91px) + 16px); left: calc(17px + var(--side-w) + var(--chat-w)); }
-  #side-resize::after, #chat-resize::after { content: ''; position: absolute; top: 50%; left: 50%; width: 2px; height: 28px; margin: -14px 0 0 -1px; border-radius: 2px; background: var(--input); opacity: 0.5; transition: opacity 0.15s; }
-  #side-resize:hover::after, #chat-resize:hover::after, #side-resize.drag::after, #chat-resize.drag::after { opacity: 1; background: var(--accent); }
-  .tabs { display: flex; align-items: center; gap: 2px; padding: 8px 8px 6px; }
-  .tabs .btn { height: 34px; }
-  .tabs .btn:not(.on) .txt { display: none; }
-  .pane { flex: 1; min-height: 0; overflow: auto; display: none; }
-  .pane.on { display: flex; flex-direction: column; }
 
   /* Conversations sidebar: groups with their chats, pinned chats on top, like T3 Code/ChatGPT. */
   #pane-chat { overflow: hidden; }
   #chat-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  #list-head { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 6px 0 12px; }
-  #list-head b { flex: 1; color: var(--fg-strong); font-size: 13px; font-weight: 500; }
-  #list-search { margin: 0 8px 8px; height: 30px; }
-  #list-search input { font-size: 12px; }
   #convs { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; }
-  #new-group { margin: 0 8px 8px; height: 30px; justify-content: flex-start; padding: 0 8px; color: var(--muted); font-size: 12px; }
   .conv-section + .conv-section { margin-top: 6px; }
   .section-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 6px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 500; user-select: none; }
   .section-head:not(.static) { cursor: pointer; }
@@ -102,15 +163,6 @@
   .conv-empty { padding: 18px 10px; color: var(--subtle); font-size: 12px; }
   .conv-new { margin-top: 10px; height: 30px; font-size: 12px; }
 
-  #chat-head { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 6px; border-bottom: 1px solid var(--line); }
-  #chat-head .chat-row { display: flex; align-items: center; gap: 2px; height: 30px; }
-  #chat-head .btn.icon { width: 28px; height: 28px; }
-  #conv-name { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--fg-strong); font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: default; }
-  #pin-chat.pinned { color: var(--accent); }
-  #chat-head .group-btn { border: 0; padding: 0 6px; align-self: flex-start; background: none; display: inline-flex; align-items: center; gap: 5px; max-width: 90%; height: 22px; border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 12px; }
-  #chat-head .group-btn:hover { background: var(--hover); color: var(--fg-strong); }
-  #chat-head .group-btn.none { color: var(--subtle); }
-  #chat-head .group-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .group-form { display: grid; gap: 12px; padding: 16px; overflow: auto; }
   .group-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
   .group-form input, .group-form textarea { width: 100%; border: 0; border-radius: 8px; padding: 9px 10px; background: var(--input-soft); color: var(--fg-strong); outline: none; resize: vertical; }
@@ -148,8 +200,6 @@
   .tip { margin-top: 22px; color: var(--muted); line-height: 1.5; } .tip b { display: block; color: var(--fg-strong); font-weight: 500; margin-bottom: 4px; }
 
   #layers, #components { padding: 4px 6px 12px; }
-  #layer-search { margin: 8px 8px 0; height: 30px; flex: none; }
-  #layer-search input { font-size: 12px; }
   .row { display: flex; align-items: center; gap: 6px; height: 30px; padding-right: 8px; border-radius: 8px; color: var(--fg); cursor: default; white-space: nowrap; user-select: none; -webkit-user-select: none; }
   .row:hover { background: #ffffff0a; }
   .row.sel { background: #3b82f633; color: var(--fg-strong); }
@@ -161,8 +211,7 @@
   .row.hidden .nm { opacity: 0.45; }
   .row input { all: unset; user-select: text; -webkit-user-select: text; flex: 1; background: var(--input); border-radius: 4px; padding: 0 4px; color: var(--fg-strong); }
 
-  #composer { position: fixed; left: calc(16px + var(--side-w)); bottom: 8px; width: var(--chat-w); min-height: 91px; display: flex; flex-direction: column; z-index: 5; }
-  .prompt-line { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 5px; padding: 10px 14px 0; min-height: 38px; max-height: 50vh; overflow: auto; cursor: text; }
+  .prompt-line { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 6px; padding: 8px 8px 0; min-height: 38px; max-height: 50vh; overflow: auto; cursor: text; }
   #attachments { display: contents; }
   .prompt-line .att > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .att > .ic, .att > button { flex: none; }
@@ -189,46 +238,31 @@
   #prompt { flex: 1 1 12ch; min-width: 12ch; min-height: 24px; line-height: 24px; padding: 0; border: 0; background: none; resize: none; outline: none; overflow: hidden; color: var(--fg-strong); }
   #prompt.multiline { flex-basis: 100%; }
   #attachments:not(:empty) + #prompt::placeholder { color: transparent; }
-  #prompt::placeholder { color: #8a8a93; }
+  #prompt::placeholder { color: var(--muted-foreground); }
   #composer .grip { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; z-index: 1; }
   #composer .grip::after { content: ''; position: absolute; left: 50%; top: 5px; width: 32px; height: 3px; margin-left: -16px; border-radius: 2px; background: var(--line); opacity: 0; transition: opacity 0.15s; }
   #composer:hover .grip::after, #composer .grip.drag::after { opacity: 1; }
   #left.drop-hint, #composer.drop-hint { box-shadow: inset 0 0 0 2px #a78bfa; }
-  #composer .bar { display: flex; align-items: center; gap: 2px; padding: 4px 8px 8px; }
+  #composer { position: relative; flex: none; margin: 12px; display: flex; flex-direction: column; background: var(--muted-bg); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  #composer:focus-within { border-color: var(--input); }
+  #composer .bar { display: flex; align-items: center; gap: 4px; padding: 8px; }
   #composer .bar .grow { flex: 1; }
-  #composer .bar .btn { height: 28px; font-size: 12px; color: var(--muted); padding: 0 8px; }
-  #effort { color: #facc15 !important; }
-  .send { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--primary); color: var(--primary-fg); display: grid; place-items: center; cursor: pointer; flex: none; margin-left: 4px; }
+  #composer .bar .btn { height: 32px; color: var(--secondary-foreground); padding: 0 6px; }
+  #composer .bar .btn.icon { width: 32px; padding: 0; }
+  #composer #model { color: var(--foreground); font-size: 13px; font-weight: 500; gap: 4px; }
+  #composer #model > .ic:last-child { color: var(--muted-foreground); }
+  #composer .opts { display: flex; gap: 4px; padding: 8px 8px 0; }
+  #composer .opts .btn { height: 28px; color: var(--secondary-foreground); box-shadow: inset 0 0 0 1px var(--border); }
+  #composer .opts .btn.icon { width: 28px; } #composer #agents { padding: 0 8px; font-size: 12px; }
+  #composer .opts .btn.on { background: var(--accent-bg); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--primary); }
+  .send { width: 32px; height: 32px; border-radius: var(--radius-md); border: 0; background: var(--primary); color: var(--primary-foreground); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .send:disabled { opacity: 0.5; cursor: default; }
 
-  #tools { position: fixed; left: calc(24px + var(--side-w) + var(--chat-w)); top: 58px; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: 14px; z-index: 5; }
-  #tools .btn { width: 32px; height: 32px; padding: 0; }
-  #tools .btn.on { background: var(--accent); color: #fff; }
-  #tools .split { height: 1px; width: 22px; background: var(--line); margin: 3px 0; }
-  #panels-toggle { position: fixed; left: calc(24px + var(--side-w) + var(--chat-w)); top: 8px; width: 40px; height: 42px; z-index: 5; border-radius: 14px; }
 
-  #topbar { position: fixed; top: 8px; right: 288px; height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 21px; z-index: 5; }
-  #topbar .btn { height: 32px; border-radius: 16px; }
-  #topbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 
-  #props { position: fixed; right: 8px; top: 8px; bottom: 8px; width: 272px; overflow: auto; z-index: 5; padding-bottom: 12px; }
-  #zoom { position: fixed; right: 288px; bottom: 8px; height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 5px; border-radius: 21px; z-index: 5; }
-  #zoom .pct { min-width: 64px; }
-  body.hide-ui #titlebar, body.hide-ui #conv-sidebar, body.hide-ui #left, body.hide-ui #composer, body.hide-ui #side-resize, body.hide-ui #chat-resize, body.hide-ui #tools, body.hide-ui #props, body.hide-ui #topbar, body.hide-ui #zoom, body.hide-ui #panels-toggle { display: none; }
-  body.no-props #props { display: none; } body.no-props #topbar, body.no-props #zoom { right: 8px; }
-  /* Only the chat (its panel and composer) goes away: the conversations sidebar stays, and the canvas gets its width. */
-  body.no-chat #left, body.no-chat #composer, body.no-chat #chat-resize { display: none; }
-  body.no-chat #tools, body.no-chat #panels-toggle { left: calc(24px + var(--side-w)); }
-  /* Only the conversations list folds away: the chat stays open and everything shifts left to take its place. */
-  body.no-convs { --side-w: -8px; } body.no-convs #conv-sidebar, body.no-convs #side-resize { display: none; }
-  #list-show { display: none; } body.no-convs #list-show { display: inline-flex; }
-  body.no-left #conv-sidebar, body.no-left #left, body.no-left #composer, body.no-left #titlebar, body.no-left #side-resize, body.no-left #chat-resize { display: none; } body.no-left #tools { left: 8px; top: 58px; } body.no-left #panels-toggle { left: 8px; }
 
   /* browser (browser.js): the right sidebar, in place of the properties while it is open */
-  #browser { position: fixed; right: 8px; top: 8px; bottom: 8px; width: var(--browser-w, 560px); display: flex; flex-direction: column; gap: 6px; padding: 8px; z-index: 6; }
-  body.browser-open #props { display: none; } body.browser-open #topbar, body.browser-open #zoom { right: calc(16px + var(--browser-w, 560px)); }
-  body.browser-tight #topbar { display: none; } /* no room left over the canvas */
   #browser[hidden], #browser [hidden], body.hide-ui #browser { display: none; }
-  #browser.wide { width: auto; left: 8px; z-index: 20; }
   .b-grip { position: absolute; left: -4px; top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; } #browser.wide .b-grip { display: none; }
   .b-row { display: flex; align-items: center; gap: 2px; } .b-row .field { flex: 1; height: 28px; margin: 0 4px; } .b-row .btn.icon { width: 28px; height: 28px; flex: none; }
   .b-tabs { display: flex; flex: 1; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -350,105 +384,111 @@
 
 <div id="canvas"><canvas id="gl"></canvas><div id="world"></div><div id="overlay"></div></div>
 
-<header class="island" id="titlebar">
-  <div class="logo"><span data-icon="feather" data-size="17"></span>pena</div>
-  <button class="btn icon" id="go-dashboard" title="Dashboard" data-icon="layout-grid"></button>
+<header id="titlebar">
+  <button class="btn brand" id="app-menu" title="Menu do arquivo"><span data-icon="feather" data-size="18"></span><b>Pena</b><span data-icon="chevron-down" data-size="14"></span></button>
   <div class="sep"></div>
   <div id="docname" title="Arquivo"><span></span></div>
-  <button class="btn icon" id="open-settings" title="Configurações (⌘,)" data-icon="settings"></button>
+  <span id="save-state"><span data-icon="check" data-size="14"></span>Salvo</span>
+  <div class="grow"></div>
+  <button class="btn" id="browser-btn" title="Navegador" data-icon="compass">Navegador</button>
+  <button class="btn" id="vars-btn" title="Variáveis e temas do arquivo" data-icon="braces">Variáveis</button>
+  <button class="btn" id="hide-links" title="Conexões entre telas (⇧L)" data-icon="spline">Conexões</button>
+  <button class="btn icon" id="appearance-btn" title="Alternar aparência clara/escura" data-icon="sun-moon"></button>
+  <div class="sep"></div>
+  <button class="btn" id="preview" title="Apresentar a tela selecionada" data-icon="play">Apresentar</button>
+  <button class="btn outline" id="export-btn" title="Exportar" data-icon="upload">Exportar</button>
+  <button class="btn icon" id="panels-toggle" title="Mostrar/ocultar painéis (⌘\)" data-icon="panels-top-left"></button>
 </header>
 
-<button class="island btn" id="panels-toggle" title="Mostrar/ocultar painéis (⌘\)" data-icon="panel-left"></button>
+<nav id="rail">
+  <button class="rail-btn" id="go-dashboard" title="Início" data-icon="house" data-size="19"><span>Início</span></button>
+  <div class="rail-sep"></div>
+  <button class="rail-btn on" data-tab="chat" title="Agente" data-icon="messages-square" data-size="19"><span>Agente</span></button>
+  <button class="rail-btn" data-tab="layers" title="Camadas" data-icon="layers" data-size="19"><span>Camadas</span></button>
+  <button class="rail-btn" data-tab="components" title="Componentes" data-icon="component" data-size="19"><span>Componentes</span></button>
+  <button class="rail-btn" id="rail-vars" title="Variáveis" data-icon="braces" data-size="19"><span>Variáveis</span></button>
+  <button class="rail-btn" id="rail-browser" title="Navegador" data-icon="compass" data-size="19"><span>Navegador</span></button>
+  <div class="grow"></div>
+  <button class="rail-btn" id="open-settings" title="Configurações (⌘,)" data-icon="settings" data-size="19"><span>Configurações</span></button>
+</nav>
 
-<section class="island" id="conv-sidebar">
-  <div id="list-head"><b>Conversas</b><button class="btn icon" id="list-hide" data-icon="panel-left-close" title="Recolher conversas"></button><button class="btn icon" id="list-new" data-icon="plus" title="Nova conversa"></button></div>
-  <label id="list-search" class="field"><input id="conv-search" placeholder="Buscar conversas…" /></label>
-  <div id="convs"></div>
-  <button class="btn" id="new-group" data-icon="folder-plus">Novo grupo</button>
-</section>
-
-<section class="island" id="left">
-  <div class="tabs">
-    <button class="btn icon" id="list-show" data-icon="panel-left-open" title="Mostrar conversas"></button>
-    <button class="btn on" data-tab="chat" title="Agente" data-icon="message-circle"><span class="txt">Agente</span></button>
-    <button class="btn" data-tab="layers" title="Camadas" data-icon="layers"><span class="txt">Camadas</span></button>
-    <button class="btn" data-tab="components" title="Componentes" data-icon="component"><span class="txt">Componentes</span></button>
-  </div>
+<section id="left">
   <div class="pane on" id="pane-chat">
     <div id="chat-view">
-      <div id="chat-head">
-        <div class="chat-row">
-          <input id="conv-name" value="Novo agente" data-i18n-value readonly />
-          <button class="btn icon" id="pin-chat" data-icon="pin" title="Fixar conversa"></button>
-          <button class="btn icon" id="new-chat" data-icon="plus" title="Nova conversa"></button>
-        </div>
-        <button class="lbl group-btn" id="group-btn" data-i18n-ignore-attrs title="Grupo de chats: instruções compartilhadas por todo agente"><span id="group-name">Sem grupo</span></button>
+      <div id="chat-head" class="panel-head">
+        <button id="conv-title" title="Ver conversas"><input id="conv-name" value="Novo agente" data-i18n-value readonly tabindex="-1" /><span data-icon="chevron-down" data-size="14"></span></button>
+        <button class="btn icon" id="pin-chat" data-icon="pin" title="Fixar conversa"></button>
+        <button class="btn soft" id="new-chat" data-icon="square-pen" title="Nova conversa">Nova</button>
       </div>
       <div id="agent-strip"></div>
       <div id="log"></div>
       <div id="todo-panel"></div>
+      <section id="composer">
+        <div class="grip" id="composer-grip" title="Arraste para redimensionar · duplo clique para voltar"></div>
+        <div id="mcp-banner"></div>
+        <div id="handoff-pending"></div>
+        <div id="queue"></div>
+        <div class="prompt-line">
+          <div id="attachments"></div>
+          <textarea id="prompt" rows="1" placeholder="O que você quer mudar? (/ para skills)"></textarea>
+        </div>
+        <div class="opts"><button class="btn icon" id="rule-states"></button><button class="btn icon" id="rule-flows"></button><button class="btn" id="agents" title="Agentes em paralelo"></button></div>
+        <div class="bar">
+          <button class="btn icon" id="attach" title="Anexar arquivos (qualquer tipo)" data-icon="paperclip"></button>
+          <button class="btn" id="model" title="Modelo e raciocínio"></button>
+          <div class="grow"></div>
+          <button class="send" id="send" title="Enviar (Enter)"></button>
+        </div>
+      </section>
     </div>
   </div>
-  <div class="pane" id="pane-layers"><label id="layer-search" class="field"><input id="layer-q" placeholder="Buscar camadas (⌘F)" /></label><div id="layers"></div></div>
-  <div class="pane" id="pane-components"><div id="components"></div></div>
-</section>
-<div id="side-resize" title="Arraste para redimensionar as conversas"></div>
-<div id="chat-resize" title="Arraste para redimensionar o chat"></div>
-
-<section class="island" id="composer">
-  <div class="grip" id="composer-grip" title="Arraste para redimensionar · duplo clique para voltar"></div>
-  <div id="mcp-banner"></div>
-  <div id="handoff-pending"></div>
-  <div id="queue"></div>
-  <div class="prompt-line">
-    <div id="attachments"></div>
-    <textarea id="prompt" rows="1" placeholder="Desenhe qualquer coisa… (/ para skills)"></textarea>
+  <div class="pane" id="pane-history">
+    <div class="panel-head">
+      <button class="btn icon" id="history-back" data-icon="arrow-left" title="Voltar à conversa"></button>
+      <b class="grow">Conversas</b>
+      <button class="btn soft" id="list-new" data-icon="square-pen" title="Nova conversa">Nova</button>
+    </div>
+    <label id="list-search" class="field"><input id="conv-search" placeholder="Buscar conversa" /></label>
+    <div id="convs"></div>
+    <div class="panel-foot"><button class="btn" id="new-group" data-icon="folder-plus">Novo grupo</button></div>
   </div>
-  <div class="bar">
-    <button class="btn" id="attach" title="Anexar arquivos (qualquer tipo)" data-icon="plus"></button>
-    <div class="grow"></div>
-    <button class="btn icon" id="rule-states"></button><button class="btn icon" id="rule-flows"></button><button class="btn" id="agents" title="Agentes em paralelo"></button>
-    <button class="btn" id="effort" title="Raciocínio do modelo (effort): quanto ele pensa antes de responder"></button>
-    <button class="btn" id="model" title="Modelo"></button>
-    <button class="send" id="send" title="Enviar (Enter)"></button>
+  <div class="pane" id="pane-layers">
+    <div class="panel-title"><b>Camadas</b></div>
+    <label id="layer-search" class="field"><input id="layer-q" placeholder="Buscar camadas (⌘F)" /></label>
+    <div id="layers"></div>
+  </div>
+  <div class="pane" id="pane-components">
+    <div class="panel-title"><b>Componentes</b></div>
+    <div id="components"></div>
+    <div class="panel-foot"><button class="btn outline" id="comp-vars" data-icon="braces">Ver variáveis</button></div>
   </div>
 </section>
+<div id="chat-resize" title="Arraste para redimensionar o painel"></div>
 <input type="file" id="attach-file" multiple hidden />
 
-<nav class="island" id="tools">
-  <button class="btn on" data-tool="select" title="Mover (V)" data-icon="mouse-pointer-2"></button>
-  <button class="btn" data-tool="frame" title="Frame (F)" data-icon="frame"></button>
-  <button class="btn" data-tool="rectangle" title="Retângulo (R)" data-icon="square"></button>
-  <button class="btn" data-tool="ellipse" title="Elipse (O)" data-icon="circle"></button>
-  <button class="btn" data-tool="line" title="Linha (L)" data-icon="minus"></button>
-  <button class="btn" data-tool="text" title="Texto (T)" data-icon="type"></button>
-  <button class="btn" data-tool="icon" title="Ícone (I)" data-icon="star"></button>
-  <button class="btn" data-tool="note" title="Nota (N)" data-icon="sticky-note"></button>
-  <button class="btn" data-tool="prompt" title="Prompt (P)" data-icon="sparkles"></button>
-  <button class="btn" data-tool="browser" title="Página web (W)" data-icon="globe"></button>
+<nav id="tools">
+  <button class="btn on" data-tool="select" title="Mover (V)" data-icon="mouse-pointer-2" data-size="18"></button>
+  <button class="btn" data-tool="hand" title="Mão (H / espaço)" data-icon="hand" data-size="18"></button>
   <div class="split"></div>
-  <button class="btn" data-tool="hand" title="Mão (H / espaço)" data-icon="hand"></button>
-  <button class="btn" id="tool-image" title="Imagem" data-icon="image"></button>
-  <button class="btn" id="tool-component" title="Inserir componente" data-icon="diamond"></button>
+  <button class="btn" data-tool="frame" title="Frame (F)" data-icon="frame" data-size="18"></button>
+  <button class="btn" id="tool-shape" data-tool="rectangle" title="Formas: retângulo (R), elipse (O), linha (L), ícone (I)" data-icon="square" data-size="18"></button>
+  <button class="btn" data-tool="text" title="Texto (T)" data-icon="type" data-size="18"></button>
+  <button class="btn" id="tool-image" title="Imagem" data-icon="image" data-size="18"></button>
+  <button class="btn" data-tool="note" title="Nota (N)" data-icon="sticky-note" data-size="18"></button>
+  <button class="btn" data-tool="prompt" title="Prompt (P)" data-icon="sparkles" data-size="18"></button>
+  <button class="btn" id="tool-component" title="Inserir componente" data-icon="diamond" data-size="18"></button>
+  <div class="split"></div>
+  <button class="btn" data-tool="browser" title="Página web (W)" data-icon="globe" data-size="18"></button>
 </nav>
 
-<div class="island" id="topbar">
-  <button class="btn" id="preview" title="Pré-visualizar frame selecionado" data-icon="play"></button>
-  <button class="btn" id="export-btn" title="Exportar" data-icon="share">Exportar</button>
-  <div class="sep"></div>
-  <button class="btn" id="theme-btn" title="Pré-visualizar tema" data-icon="sun-moon"></button>
-  <button class="btn" id="hide-links" title="Conexões entre telas (⇧L)" data-icon="spline"></button>
-  <button class="btn" id="browser-btn" title="Navegador" data-icon="compass"></button>
-  <button class="btn" id="hide-chat" title="Painel do chat" data-icon="panel-left-close"></button>
-  <button class="btn" id="hide-props" title="Painel de propriedades" data-icon="panel-right"></button>
-</div>
+<section id="props"></section>
 
-<section class="island" id="props"></section>
-
-<div class="island" id="zoom">
+<div id="zoom">
   <button class="btn icon" id="zoom-out" title="Diminuir zoom (⌘-)" data-icon="minus"></button>
   <button class="btn pct" id="zoom-pct">100%</button>
   <button class="btn icon" id="zoom-in" title="Aumentar zoom (⌘+)" data-icon="plus"></button>
+  <div class="split"></div>
+  <button class="btn" id="zoom-fit" title="Ajustar tudo (⇧1)" data-icon="maximize">Ajustar</button>
 </div>
 
 <script type="module" src="/editor.js"></script>

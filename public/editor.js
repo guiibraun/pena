@@ -6,7 +6,7 @@ import { renderDoc, loadDocFonts, loadedFonts } from './render.js';
 import { initSkia, fonts } from './skia.js';
 import { Scene, nodeSVG, refreshShaderSources, shaderError } from './scene.js';
 import { createView } from './view.js';
-import { $, $$, h, ic, hydrateIcons, menu, busy as busyOverlay, loading, modelLabel, pickModel, pickEffort, pref, timeAgo, EFFORT_LABEL } from './ui.js';
+import { $, $$, h, ic, hydrateIcons, menu, busy as busyOverlay, loading, modelLabel, pickModel, pref, timeAgo } from './ui.js';
 import { toggleBrowser } from './browser.js';
 import { brandIcon } from './brands.js';
 import { renderProps } from './props.js';
@@ -235,11 +235,14 @@ function saveBody(keys) {
     ...(keys.has(META) && { meta: { variables: doc.variables, themes: doc.themes, fonts: doc.fonts, imports: doc.imports } }),
   });
 }
+// the "Salvo" next to the file name in the top bar
+const saveState = (text) => { const el = $('#save-state'); el.classList.toggle('saving', text !== 'Saved'); el.lastChild.textContent = t(text); };
 function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   saving = saving.then(async () => {
     if (!feed.unsaved.size) return;
+    saveState('Saving…');
     const body = saveBody(begin(feed));
     let seq;
     try {
@@ -249,7 +252,8 @@ function flushSave() {
       ({ seq } = await res.json());
     } catch (e) { failed(feed); throw e; }
     await applyParts(settle(feed, seq)); // patches that happened after our PUT and waited for it
-  }).catch(() => toast('Falha ao salvar — o app ainda está rodando?'));
+    saveState('Saved');
+  }).catch(() => { saveState('Not saved'); toast('Falha ao salvar — o app ainda está rodando?'); });
   return saving;
 }
 // the document the editor shows travels with every save: after File > Open a late save of the old one is refused
@@ -409,7 +413,11 @@ function afterRender() {
   renderComponents();
   renderPanel();
 }
-const renderPanel = () => renderProps({ doc, view, selected, info, elOf, commit, select, exportNode, theme, isPath, toast, download, copyLink, openLib, assetUrl });
+const renderPanel = () => {
+  document.body.classList.toggle('no-sel', !selected); // no selection, no inspector (unless the file's variables were asked for)
+  if (selected) document.body.classList.remove('show-doc');
+  renderProps({ doc, view, selected, info, elOf, commit, select, exportNode, theme, isPath, toast, download, copyLink, openLib, assetUrl });
+};
 
 function applyCam() {
   world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`; // only hosts the text editor overlay
@@ -826,13 +834,21 @@ function pick(sx, sy) {
 // ---------------------------------------------------------------- canvas interaction
 let spaceDown = false;
 const DRAW = new Set(['frame', 'rectangle', 'ellipse', 'line', 'text', 'icon', 'note', 'prompt', 'browser']);
+// The shapes share one toolbar button: it shows the last one used, and a second click lists them.
+const SHAPES = { rectangle: ['square', 'Retângulo', 'R'], ellipse: ['circle', 'Elipse', 'O'], line: ['minus', 'Linha', 'L'], icon: ['star', 'Ícone', 'I'] };
 function setTool(t) {
   tool = t;
+  if (SHAPES[t]) { const b = $('#tool-shape'); b.dataset.tool = t; b.replaceChildren(ic(SHAPES[t][0], 18)); }
   $$('#tools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   canvas.classList.toggle('tool-hand', t === 'hand');
   canvas.classList.toggle('tool-draw', DRAW.has(t));
 }
 $$('#tools [data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+$('#tool-shape').onclick = (e) => {
+  const b = e.currentTarget;
+  if (tool !== b.dataset.tool) return setTool(b.dataset.tool);
+  menu(b, Object.entries(SHAPES).map(([k, [icon, label, key]]) => ({ label, icon, note: key, on: k === tool, run: () => setTool(k) })), { above: true });
+};
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
@@ -946,7 +962,7 @@ function startMove(e, id, onClick) {
     removeEventListener('pointermove', move);
     if (guides.length) { guides = []; drawOverlay(); }
     if (!moved && extra.size) return select(id);
-    if (!moved) return onClick?.();
+    if (!moved) return onClick ? onClick() : undefined; // callers pass `cond && fn`: false means no click action
     if (moved && (dx || dy)) commit((api) => { for (const [i, [x, y]] of origin) api.Update(i, { x: x + dx, y: y + dy }); });
   }, { once: true });
 }
@@ -1070,18 +1086,16 @@ function editText(id) {
 }
 
 // ---------------------------------------------------------------- view helpers
-// Where the canvas starts, past the panels that are still on screen.
-const canvasLeft = () => {
-  if (document.body.classList.contains('no-left')) return 60;
-  const side = document.body.classList.contains('no-convs') ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side-w')) || 210;
-  return document.body.classList.contains('no-chat') ? side + 25 : side + 210;
-};
-const canvasRight = () => (document.body.classList.contains('browser-open') ? $('#browser').offsetWidth + 18 : document.body.classList.contains('no-props') ? 20 : 290);
+// The canvas runs under the docked panels: fitting uses what they leave of it (and room for the tools at the bottom).
+const shown = (sel) => { const r = $(sel)?.getBoundingClientRect(); return r?.width ? r : null; };
+const canvasLeft = () => (shown('#left') ?? shown('#rail'))?.right ?? 0;
+const canvasRight = () => innerWidth - Math.min(innerWidth, ...['#props', '#browser'].map(shown).filter(Boolean).map((r) => r.left));
+const CANVAS_TOP = 48 + 24, CANVAS_V = 48 + 24 + 92;
 function fitRect(x0, y0, x1, y1, single) {
   const left = canvasLeft(), right = canvasRight();
-  const aw = innerWidth - left - right, ah = innerHeight - 100, ww = x1 - x0 || 1, wh = y1 - y0 || 1;
+  const aw = innerWidth - left - right, ah = innerHeight - CANVAS_V, ww = x1 - x0 || 1, wh = y1 - y0 || 1;
   const z = Math.min(single ? 4 : 1, 0.9 * Math.min(aw / ww, ah / wh));
-  cam = { z, x: left + (aw - ww * z) / 2 - x0 * z, y: 60 + (ah - wh * z) / 2 - y0 * z };
+  cam = { z, x: left + (aw - ww * z) / 2 - x0 * z, y: CANVAS_TOP + (ah - wh * z) / 2 - y0 * z };
   applyCam();
 }
 export function fit(els = expanded.filter((n) => n.enabled !== false).map((n) => elOf(n.id))) {
@@ -1093,12 +1107,13 @@ export function fit(els = expanded.filter((n) => n.enabled !== false).map((n) =>
   const [wx0, wy0] = [(l - cam.x) / cam.z, (t - cam.y) / cam.z];
   const [ww, wh] = [(rr - l) / cam.z, (b - t) / cam.z];
   const left = canvasLeft(), right = canvasRight();
-  const aw = innerWidth - left - right, ah = innerHeight - 100;
+  const aw = innerWidth - left - right, ah = innerHeight - CANVAS_V;
   const z = Math.min(els.length === 1 ? 4 : 1, 0.9 * Math.min(aw / (ww || 1), ah / (wh || 1)));
-  cam = { z, x: left + (aw - ww * z) / 2 - wx0 * z, y: 60 + (ah - wh * z) / 2 - wy0 * z };
+  cam = { z, x: left + (aw - ww * z) / 2 - wx0 * z, y: CANVAS_TOP + (ah - wh * z) / 2 - wy0 * z };
   applyCam();
 }
 const fitSelection = () => selected && fit(selection().map(elOf).filter(Boolean));
+$('#zoom-fit').onclick = () => fit();
 $('#zoom-in').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, cam.z * 1.25);
 $('#zoom-out').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, cam.z / 1.25);
 $('#zoom-pct').onclick = (e) => menu(e.currentTarget, [
@@ -1162,7 +1177,7 @@ $('#layer-q').onkeydown = (e) => {
 };
 function openLayerSearch() {
   document.body.classList.remove('no-left');
-  if (!$('#pane-layers').classList.contains('on')) $('.tabs [data-tab="layers"]').click();
+  if (!$('#pane-layers').classList.contains('on')) $('#rail [data-tab="layers"]').click();
   $('#layer-q').focus(); $('#layer-q').select();
 }
 function rename(row, n) {
@@ -1207,11 +1222,19 @@ $('#tool-component').onclick = (e) => {
 };
 
 // tabs
-$$('.tabs [data-tab]').forEach((b) => (b.onclick = () => {
-  $$('.tabs [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
-  $$('#left .pane').forEach((p) => p.classList.toggle('on', p.id === `pane-${b.dataset.tab}`));
+// rail: one panel at a time; clicking the open one folds it
+const showPane = (name) => $$('#left .pane').forEach((p) => p.classList.toggle('on', p.id === `pane-${name}`));
+$$('#rail [data-tab]').forEach((b) => (b.onclick = () => {
+  const body = document.body.classList;
+  if (b.classList.contains('on') && !body.contains('no-left')) return body.add('no-left');
+  body.remove('no-left');
+  $$('#rail [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
+  showPane(b.dataset.tab);
   renderLayers(); renderComponents();
 }));
+if (innerWidth < 1200) document.body.classList.add('no-left'); // a narrow window starts with the canvas, the rail has the names
+$('#conv-title').onclick = () => { showPane('history'); renderConvList(); $('#conv-search').focus(); };
+$('#history-back').onclick = () => showPane('chat');
 
 // ---------------------------------------------------------------- images
 async function importImage(file, at) {
@@ -1447,14 +1470,6 @@ function wrapInFrame(id) {
 }
 
 // ---------------------------------------------------------------- top bar
-$('#hide-props').onclick = () => { // the browser sits where the properties go: asking for them closes it
-  if (document.body.classList.contains('browser-open')) return toggleBrowser(false), document.body.classList.remove('no-props');
-  document.body.classList.toggle('no-props');
-};
-const setConvs = (hidden) => { document.body.classList.toggle('no-convs', hidden); localStorage.setItem('pena.convsHidden', hidden ? '1' : ''); };
-setConvs(localStorage.getItem('pena.convsHidden') === '1');
-$('#list-hide').onclick = () => setConvs(true);
-$('#list-show').onclick = () => setConvs(false);
 function setLinksHidden(v) {
   linksHidden = v; selConn = null;
   localStorage.setItem('pena.linksHidden', v ? '1' : '');
@@ -1464,22 +1479,46 @@ function setLinksHidden(v) {
 }
 $('#hide-links').onclick = () => setLinksHidden(!linksHidden);
 $('#hide-links').classList.toggle('on', linksHidden);
-$('#browser-btn').onclick = () => toggleBrowser();
-$('#hide-chat').onclick = () => document.body.classList.toggle('no-chat');
-$('#panels-toggle').onclick = () => document.body.classList.toggle('no-left');
+$('#browser-btn').onclick = $('#rail-browser').onclick = () => toggleBrowser();
+// both side panels at once; the inspector comes back on the next selection anyway
+$('#panels-toggle').onclick = () => {
+  const b = document.body.classList, hide = !(b.contains('no-left') && b.contains('no-props'));
+  b.toggle('no-left', hide); b.toggle('no-props', hide);
+};
+// The file's variables and themes are the inspector's document view, shown here without a selection.
+function showDoc() {
+  const b = document.body.classList, on = !b.contains('show-doc') || b.contains('no-props') || b.contains('browser-open');
+  if (on && selected) setSelection([]);
+  if (b.contains('browser-open')) toggleBrowser(false);
+  b.toggle('show-doc', on); b.remove('no-props');
+}
+$('#vars-btn').onclick = $('#rail-vars').onclick = $('#comp-vars').onclick = showDoc;
+new MutationObserver(() => { const on = document.body.classList.contains('show-doc'); $('#vars-btn').classList.toggle('on', on); $('#rail-vars').classList.toggle('on', on); $('#rail-browser').classList.toggle('on', document.body.classList.contains('browser-open')); })
+  .observe(document.body, { attributeFilter: ['class'] });
+$('#appearance-btn').onclick = () => {
+  const light = document.documentElement.dataset.appearance !== 'light';
+  document.documentElement.dataset.appearance = light ? 'light' : 'dark';
+  localStorage.setItem('pena.appearance', light ? 'light' : 'dark');
+};
 $('#go-dashboard').onclick = () => (location.href = '/dashboard');
-$('#docname').onclick = (e) => menu(e.currentTarget, [
-  { label: 'Dashboard', icon: 'layout-grid', run: () => (location.href = '/dashboard') },
+const fileMenu = (e, at = e.currentTarget) => menu(at, [
+  { label: 'Início', icon: 'house', run: () => (location.href = '/dashboard') },
+  'sep',
   { label: 'Abrir arquivo…', icon: 'folder-open', run: () => (window.__TAURI__ ? __TAURI__.core.invoke('pick_pen', { kind: 'open' }) : (location.href = '/dashboard')) },
   { label: 'Novo arquivo', icon: 'file-plus', run: () => (window.__TAURI__ ? __TAURI__.core.invoke('pick_pen', { kind: 'save' }) : post('/api/new')) }, // the app asks where the file goes
   'sep',
-  { label: 'Exportar seleção…', icon: 'share', run: () => $('#export-btn').click() },
+  { label: 'Exportar seleção…', icon: 'upload', run: () => $('#export-btn').click() },
+  { label: 'Pré-visualizar tema…', icon: 'swatch-book', run: () => themeMenu(at) },
+  'sep',
+  { label: 'Configurações', icon: 'settings', note: '⌘,', run: () => openSettings() },
 ]);
-$('#theme-btn').onclick = (e) => {
+$('#app-menu').onclick = $('#docname').onclick = fileMenu;
+// previews one of the file's themes on the canvas (the file itself does not change)
+const themeMenu = (at) => {
   const axes = Object.entries(doc.themes ?? {});
-  if (!axes.length) return menu(e.currentTarget, [{ head: 'Este arquivo não tem temas' }]);
+  if (!axes.length) return menu(at, [{ head: 'Este arquivo não tem temas' }]);
   const base = { ...themeDefaults(doc), ...theme };
-  menu(e.currentTarget, axes.flatMap(([axis, values]) => [{ head: `${axis} (pré-visualização)`, raw: true }, ...values.map((v) => ({ label: v, raw: true, on: base[axis] === v, run: () => { theme = { ...theme, [axis]: v }; render(); } }))]), { align: 'right' });
+  menu(at, axes.flatMap(([axis, values]) => [{ head: `${axis} (pré-visualização)`, raw: true }, ...values.map((v) => ({ label: v, raw: true, on: base[axis] === v, run: () => { theme = { ...theme, [axis]: v }; render(); } }))]), { align: 'right' });
 };
 const FORMATS = [['PNG', 'png'], ['JPEG', 'jpeg'], ['WebP', 'webp'], ['SVG', 'svg'], ['PDF', 'pdf'], ['HTML + CSS', 'html-css'], ['Figma (.fig)', 'fig']];
 $('#export-btn').onclick = (e) => {
@@ -1695,7 +1734,7 @@ const setBusy = (n, ev) => {
   if (n > 0 && !ev?.parent) sending = false;
   $('#send').replaceChildren(ic(busy ? 'square' : 'arrow-up', busy ? 12 : 15));
   $('#send').title = busy ? 'Parar' : 'Enviar (Enter)';
-  $('#prompt').placeholder = busy ? t('Press Enter to queue · ⌘Enter to steer now') : t('Draw anything… (/ for skills)');
+  $('#prompt').placeholder = busy ? t('Press Enter to queue · ⌘Enter to steer now') : t('What do you want to change?');
   flushQueue();
 };
 function renderQueue() {
@@ -1817,7 +1856,6 @@ $('#composer-grip').onpointerdown = (e) => {
 };
 $('#composer-grip').ondblclick = () => { localStorage.removeItem('pena.promptHeight'); setPromptMin(0); };
 // the chat panel ends right above the composer, however tall it gets
-new ResizeObserver(([e]) => document.documentElement.style.setProperty('--composer-h', `${e.target.offsetHeight}px`)).observe($('#composer'));
 let lastPromptW = 0;
 new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== lastPromptW) { lastPromptW = w; autoGrow(); } }).observe($('.prompt-line'));
 $('.prompt-line').addEventListener('click', (e) => { if (!e.target.closest('button')) $('#prompt').focus(); });
@@ -1933,9 +1971,10 @@ async function renderConvList() {
   drawConvList();
 }
 function activateChatTab() {
-  document.body.classList.remove('no-chat'); // a conversation picked in the sidebar brings the chat back
-  const b = $('.tabs [data-tab="chat"]');
+  document.body.classList.remove('no-left'); // a conversation picked in the history brings the chat back
+  const b = $('#rail [data-tab="chat"]');
   if (!b.classList.contains('on')) b.click();
+  showPane('chat');
 }
 async function newChat(groupId = null) {
   const r = await post('/chat', { provider: 'reset' });
@@ -2016,11 +2055,9 @@ $('#pin-chat').onclick = async () => {
   renderConvList();
 };
 
-// The sidebar and the chat are two independent widths (the composer follows the chat). Persisted per machine.
-let sideW = Math.min(360, Math.max(190, Number(localStorage.getItem('pena.sidebarW')) || 210));
-let chatW = Math.min(760, Math.max(340, Number(localStorage.getItem('pena.chatW')) || 356));
+// The left panel's width, persisted per machine.
+let chatW = Math.min(560, Math.max(260, Number(localStorage.getItem('pena.panelW')) || 284));
 const setVar = (name, value) => document.documentElement.style.setProperty(name, `${value}px`);
-setVar('--side-w', sideW);
 setVar('--chat-w', chatW);
 function dragResize(el, read, write, min, max) {
   el.onpointerdown = (e) => {
@@ -2035,16 +2072,11 @@ function dragResize(el, read, write, min, max) {
     el.addEventListener('pointercancel', up);
   };
 }
-dragResize($('#side-resize'), () => sideW, (v) => { sideW = v; setVar('--side-w', v); localStorage.setItem('pena.sidebarW', v); }, 190, 360);
-dragResize($('#chat-resize'), () => chatW, (v) => { chatW = v; setVar('--chat-w', v); localStorage.setItem('pena.chatW', v); }, 340, 760);
+dragResize($('#chat-resize'), () => chatW, (v) => { chatW = v; setVar('--chat-w', v); localStorage.setItem('pena.panelW', v); }, 260, 560);
 
 // Groups: a name plus one shared instructions text, injected into every agent of every chat in the group.
 function renderGroup(g) {
   currentGroup = g ?? null;
-  const btn = $('#group-btn');
-  btn.classList.toggle('none', !g);
-  btn.title = g ? `Grupo “${g.name}”${g.brief ? ` — ${g.brief.slice(0, 240)}` : ' — sem instruções compartilhadas'}` : 'Grupo de chats: instruções compartilhadas por todo agente';
-  btn.replaceChildren(ic('folder', 12), h('span', { 'data-i18n-ignore': true }, g?.name ?? 'Sem grupo'), ic('chevron-down', 10));
   $('#new-chat').title = g ? `Nova conversa em “${g.name}”` : 'Nova conversa';
 }
 async function joinGroup(id) {
@@ -2087,23 +2119,6 @@ function editGroup(g, { join = true } = {}) {
   addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { removeEventListener('keydown', esc); close(); } });
   (g ? brief : name).focus();
 }
-$('#group-btn').onclick = async (e) => {
-  const btn = e.currentTarget;
-  const { groups = [], list = [] } = await fetch('/api/chats').then((r) => r.json());
-  const g = currentGroup;
-  const count = (id) => list.filter((c) => (c.group ?? null) === id).length;
-  menu(btn, [
-    { head: 'Grupos deste arquivo', icon: 'folder' },
-    ...(groups.length ? groups.map((x) => ({ label: x.name, raw: true, icon: 'folder', on: x.id === g?.id, note: count(x.id) ? `${count(x.id)} chat${count(x.id) > 1 ? 's' : ''}` : '', run: () => joinGroup(x.id) })) : [{ head: 'Nenhum grupo ainda' }]),
-    'sep',
-    { label: 'Novo grupo…', icon: 'plus', run: () => editGroup(null) },
-    ...(g ? [
-      { label: 'Editar instruções…', icon: 'pencil', run: () => editGroup(g) },
-      { label: 'Tirar esta conversa do grupo', icon: 'x', run: () => joinGroup(null) },
-    ] : []),
-  ]);
-};
-
 // Chat history: the file's current conversation is restored on open; the sidebar lists the others.
 async function loadChat() {
   let c = await fetch('/api/chats/current').then((r) => (r.ok ? r.json() : { messages: [] })).catch(() => ({ messages: [] }));
@@ -2152,14 +2167,14 @@ async function refreshHandoff() {
 const refreshModel = async () => {
   refreshHandoff();
   const p = pref();
-  $('#model').replaceChildren(...[brandIcon(p.provider.split('-')[0], 14), h('span', { 'data-i18n-ignore': true }, await modelLabel()), ic('chevron-down', 12)].filter(Boolean));
-  $('#effort').replaceChildren(ic('zap', 12), t(EFFORT_LABEL[p.effort] ?? p.effort ?? '—'));
+  const label = h('span', { 'data-i18n-ignore': true }, $('#model span')?.textContent || t('Model')); // the list of models can take a while
+  $('#model').replaceChildren(...[brandIcon(p.provider.split('-')[0], 16), label, ic('chevron-down', 14)].filter(Boolean));
+  label.textContent = await modelLabel({ effort: true }); // "Sonnet 5.5 · Alto"
 };
 $('#model').onclick = (e) => pickModel(e.currentTarget, refreshModel);
 agentsButton($('#agents'));
 designButtons($('#rule-states'), $('#rule-flows'));
 slashSkills($('#prompt'), (s) => { if (!skills.some((x) => x.name === s.name)) skills.push(s); renderAttachments(); });
-$('#effort').onclick = (e) => pickEffort(e.currentTarget, refreshModel);
 
 // ---------------------------------------------------------------- live sync with the server
 const events = new EventSource('/events');
