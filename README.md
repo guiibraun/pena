@@ -86,7 +86,7 @@ It follows [T3 Code](https://github.com/pingdotgg/t3code)'s server browser (MIT)
 
 **Compartilhar** publishes a read-only snapshot of the screens you tick and copies its link. Each one goes as an image in a
 page with pan and zoom; the `.pen` isn't sent. Links live in your own Cloudflare account, anyone who has one
-can open it, and it is deleted after 7 days (or earlier with **Despublicar**, which can take a minute to reach every region).
+can open it, and it stays up until you remove it with **Despublicar** (which can take a minute to reach every region).
 
 Click **Compartilhar** in Pena, click **1. Gerar token na Cloudflare** (the permissions page opens pre-filled), paste the token and click **Conectar automaticamente**. Pena creates the KV namespace, deploys the Worker with a generated `SHARE_TOKEN`, enables `workers.dev` and discards the Cloudflare API token.
 

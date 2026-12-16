@@ -20,7 +20,7 @@ const env = {
   SHARE_TOKEN: 'secret',
   SNAPSHOTS: {
     get: async (k) => kv.get(k)?.value ?? null,
-    put: async (k, v, o) => kv.set(k, { value: await new Response(v).text(), ttl: o.expirationTtl }),
+    put: async (k, v, o) => kv.set(k, { value: await new Response(v).text(), ttl: o?.expirationTtl }),
     delete: async (k) => kv.delete(k),
   },
 };
@@ -39,7 +39,8 @@ try {
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); // the serialized viewer must parse
 
   const link = await share.publish(html, 'Tela');
-  assert.equal(kv.get(link.id).ttl, 7 * 24 * 60 * 60);
+  assert.equal(kv.get(link.id).ttl, undefined, 'links do not expire');
+  assert.equal(link.expires, undefined);
   const page = await fetch(link.url);
   assert.equal(await page.text(), html);
   assert.ok(page.headers.get('content-security-policy').includes("default-src 'none'"));

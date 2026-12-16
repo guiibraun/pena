@@ -12,7 +12,7 @@ const WORKER_NAME = 'pena-share';
 const KV_TITLE = 'pena-share-snapshots';
 const read = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; } };
 const write = (v) => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(v, null, 2), { mode: 0o600 }); fs.renameSync(`${FILE}.tmp`, FILE); };
-const alive = (links) => (links ?? []).filter((l) => l.expires > Date.now());
+const alive = (links) => (links ?? []).filter((l) => !l.expires || l.expires > Date.now()); // only links from older Workers expire
 
 export function status() {
   const { url = '', token, links } = read();

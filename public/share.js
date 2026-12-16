@@ -23,7 +23,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
 
   const refresh = () => {
     count.textContent = `${picked.size} de ${screens.length} selecionadas`;
-    summary.textContent = picked.size === 1 ? '1 tela, link válido por 7 dias' : `${picked.size} telas, link válido por 7 dias`;
+    summary.textContent = picked.size === 1 ? '1 tela' : `${picked.size} telas`;
     if (publish) publish.disabled = !picked.size;
   };
   const boxes = [];
@@ -121,7 +121,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
   const row = (link) => h('div', { class: 'share-link' },
     h('span', { class: 'share-link-text', 'data-i18n-ignore': true },
       h('a', { href: link.url, target: '_blank', rel: 'noopener' }, link.name || link.url),
-      h('small', {}, new Date(link.expires).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }))),
+      link.expires && h('small', {}, new Date(link.expires).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }))),
     h('button', { class: 'btn icon', title: 'Copiar link', 'aria-label': 'Copiar link', onclick: () => copy(link.url) }, ic('copy')),
     action({ class: 'btn icon', title: 'Despublicar', 'aria-label': 'Despublicar' }, [ic('trash-2')], async () => main(await api('DELETE', `/api/share?id=${link.id}`))));
 
@@ -162,7 +162,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
     panel.replaceChildren(title(),
       section('Link pronto',
         h('span', { class: 'share-ok' }, ic('check')),
-        h('p', { class: 'st-note', role: 'status' }, 'Quem tiver o link vê as telas, sem poder editar. Vence em 7 dias.'),
+        h('p', { class: 'st-note', role: 'status' }, link.expires ? 'Este link vence em 7 dias. Para links sem prazo, atualize o Worker em “Trocar servidor”.' : 'Quem tiver o link vê as telas, sem poder editar. Fica no ar até você despublicar.'),
         h('span', { class: 'st-control' }, url),
         h('a', { class: 'btn share-cf-btn', href: link.url, target: '_blank', rel: 'noopener' }, ic('external-link'), 'Abrir link')),
       h('footer', {},
@@ -177,8 +177,8 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
     error.textContent = '';
     publish = h('button', { class: 'btn primary share-main', onclick: () => run(state) }, ic('link'), h('span', {}, 'Publicar e copiar link'));
     panel.replaceChildren(title(),
-      section('Link', line('Acesso', 'Quem tiver o link'), line('Edição', 'Somente leitura'), line('Validade', '7 dias')),
-      state.links.length ? section('Links ativos (e quando vencem)', h('div', { class: 'share-links' }, state.links.map(row))) : null,
+      section('Link', line('Acesso', 'Quem tiver o link'), line('Edição', 'Somente leitura')),
+      state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row))) : null,
       h('button', { class: 'btn share-server', onclick: () => setup(state) }, 'Trocar servidor'),
       h('footer', {}, error, summary, publish));
     refresh();
