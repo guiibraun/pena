@@ -20,6 +20,9 @@ Pena is an infinite canvas design tool. A document is a tree of nodes (`frame`, 
 | `guide/slides.md` | Presentations | `read_skill({ path: "guide/slides.md" })` |
 | `guide/table.md` | Tables, data grids | `read_skill({ path: "guide/table.md" })` |
 | `guide/states-and-flows.md` | Interactive states and linking screens into flows | `read_skill({ path: "guide/states-and-flows.md" })` |
+| `guide/references.md` | Researching and dissecting live references in the browser | `read_skill({ path: "guide/references.md" })` |
+| `guide/visual-direction.md` | Art direction, layout composition and avoiding generic AI UI | `read_skill({ path: "guide/visual-direction.md" })` |
+| `guide/design-system.md` | Semantic tokens, Light/Dark themes and reusable `.pen` libraries | `read_skill({ path: "guide/design-system.md" })` |
 | `guide/craft.md` | Visual craft (radii, spacing, type, color, copy, a11y) and screen reviews | `read_skill({ path: "guide/craft.md" })` |
 | `guide/code.md` | Implementing a design in the project's code | `read_skill({ path: "guide/code.md" })` |
 | `guide/tailwind.md` | Design to code with Tailwind | `read_skill({ path: "guide/tailwind.md" })` |
