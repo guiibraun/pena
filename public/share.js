@@ -21,23 +21,54 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
   const count = h('span', { class: 'share-count' });
   const summary = h('p', { class: 'share-summary' });
   let publish = null; // the primary button, while the panel shows it
-  let allowComments = true, replace = null; // replace: the id of this file's link to update in place, or null for a new one
+  let allowComments = true, mode = 'canvas', replace = null; // replace: the id of this file's link to update in place, or null for a new one
 
   const refresh = () => {
-    count.textContent = `${picked.size} de ${screens.length} selecionadas`;
+    count.textContent = `${picked.size} de ${screens.length} selecionadas${mode === 'present' && picked.size > 1 ? ' · arraste para reordenar' : ''}`;
     summary.textContent = picked.size === 1 ? '1 tela' : `${picked.size} telas`;
     if (publish) publish.disabled = !picked.size;
+    let n = 0;
+    for (const c of ordered) {
+      const on = mode === 'present' && picked.has(c.s.id);
+      c.badge.textContent = on ? String(++n) : '';
+      c.badge.hidden = !on;
+      c.card.draggable = mode === 'present';
+      c.card.classList.toggle('reorder', mode === 'present');
+    }
   };
   const boxes = [];
-  const cards = screens.map((s) => {
+  let dragged = null;
+  const grid = h('div', { class: 'share-grid' });
+  const ordered = screens.map((s) => {
     const img = h('img', { alt: '' });
+    const badge = h('span', { class: 'share-order', hidden: true });
     const box = h('input', { type: 'checkbox', checked: picked.has(s.id), onchange: () => { picked[box.checked ? 'add' : 'delete'](s.id); card.classList.toggle('off', !box.checked); refresh(); } });
     boxes.push(box);
     const card = h('label', { class: `share-card${picked.has(s.id) ? '' : ' off'}` },
-      h('span', { class: 'share-thumb' }, img),
+      h('span', { class: 'share-thumb' }, img, badge),
       h('span', { class: 'share-name' }, box, h('span', { 'data-i18n-ignore': true }, h('b', {}, s.name), h('small', {}, `${Math.round(s.w)} × ${Math.round(s.h)}`))));
-    return { card, img, s };
+    const item = { card, img, badge, s };
+    card.ondragstart = (e) => {
+      if (mode !== 'present') return e.preventDefault();
+      dragged = item;
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    };
+    card.ondragover = (e) => {
+      if (!dragged || dragged === item || mode !== 'present') return;
+      e.preventDefault();
+      const from = ordered.indexOf(dragged), to = ordered.indexOf(item);
+      if (from < 0 || to < 0) return;
+      ordered.splice(from, 1);
+      ordered.splice(to, 0, dragged);
+      grid.replaceChildren(...ordered.map((c) => c.card));
+      refresh();
+    };
+    card.ondragend = () => { dragged = null; card.classList.remove('dragging'); };
+    return item;
   });
+  grid.append(...ordered.map((c) => c.card));
+  const cards = ordered;
   const all = h('button', { class: 'btn', onclick: () => { for (const b of boxes) if (!b.checked) b.click(); } }, ic('list-checks'), 'Selecionar todas');
 
   const panel = h('div', { class: 'share-options' });
@@ -45,7 +76,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     h('div', { class: 'share', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Compartilhar' },
       h('div', { class: 'share-screens' },
         h('div', { class: 'share-head' }, h('b', {}, 'Telas'), count, h('span', { style: { flex: 1 } }), screens.length > 1 && all),
-        h('div', { class: 'share-grid' }, cards.map((c) => c.card))),
+        grid),
       panel));
   addEventListener('keydown', esc);
   document.body.append(bg);
@@ -145,8 +176,8 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     panel.replaceChildren(title(), section('Criando o link', bar, step, h('p', { class: 'st-note share-hint' }, 'Arquivos grandes podem levar um minuto. Fechar esta janela cancela.')), h('footer', {}, cancel));
     try {
       const comments = state.commentsReady && allowComments;
-      const html = await build(screens.filter((s) => picked.has(s.id)).map((s) => s.id), {
-        signal: ctl.signal, comments,
+      const html = await build(ordered.filter((c) => picked.has(c.s.id)).map((c) => c.s.id), {
+        signal: ctl.signal, comments, mode,
         progress: (done, total) => { bar.max = total; bar.value = done; step.textContent = `${done} de ${total} telas prontas`; },
       });
       ctl.signal.throwIfAborted();
@@ -193,6 +224,9 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     publish = h('button', { class: 'btn primary share-main', onclick: () => run(state) }, ic(replace ? 'refresh-cw' : 'link'), label);
     label.textContent = replace ? 'Atualizar e copiar link' : 'Publicar e copiar link';
     const toggle = h('input', { type: 'checkbox', class: 'st-switch', checked: allowComments, 'aria-label': 'Permitir comentários', onchange: () => { allowComments = toggle.checked; } });
+    const modeSelect = h('select', { class: 'share-mode-select', 'aria-label': 'Abrir em', onchange: () => { mode = modeSelect.value; refresh(); } },
+      h('option', { value: 'canvas', selected: mode === 'canvas' }, 'Canvas'),
+      h('option', { value: 'present', selected: mode === 'present' }, 'Apresentação'));
     const choice = (id, text, note) => h('label', { class: `share-choice${replace === id ? ' on' : ''}` },
       h('input', { type: 'radio', name: 'share-target', checked: replace === id, onchange: () => { replace = id; main(state); } }),
       h('span', {}, h('b', {}, text), h('small', {}, note)));
@@ -212,6 +246,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     panel.replaceChildren(...[title(),
       section('Servidor', srvBar),
       section('Link', line('Acesso', 'Quem tiver o link'),
+        line('Abrir em', modeSelect),
         state.commentsReady ? line('Comentários', toggle) : h('p', { class: 'st-note share-hint' }, 'Para receber comentários, clique em + ao lado do servidor → Conectar automaticamente.')),
       state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row(state)))) : null,
       h('footer', {},

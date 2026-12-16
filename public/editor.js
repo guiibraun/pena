@@ -15,7 +15,7 @@ import { openSettings } from './settings.js';
 import { openShare } from './share.js';
 import { createComments } from './comments.js';
 import { openExport } from './export.js';
-import { openPresentation } from './present.js';
+import { openPresentation, linksOf, flowOrder } from './present.js';
 import { snapshotHtml } from './snapshot.js';
 import { createChatLog, copyBtn, handoffRoute } from './chatlog.js';
 import { createPresence } from './presence.js';
@@ -1570,12 +1570,14 @@ function encoderPool(signal, wasm) {
     close: () => { all.forEach((w) => w.terminate()); URL.revokeObjectURL(wasm); },
   };
 }
-async function buildSnapshot(ids, { signal, progress, comments: withComments }) {
+async function buildSnapshot(ids, { signal, progress, comments: withComments, mode = 'canvas' }) {
   await document.fonts.ready;
   const font = await dataUrl(await (await fetch('/fonts/instrument-sans.woff2')).arrayBuffer(), 'font/woff2');
   const wasm = await fetch('/vendor/canvaskit.wasm?full', { signal });
   if (!wasm.ok) throw new Error(`canvaskit.wasm: ${wasm.status}`);
   const pool = encoderPool(signal, URL.createObjectURL(await wasm.blob()));
+  const { links } = linksOf(doc);
+  const idSet = new Set(ids);
   try {
     for (const scale of [2, 1]) {
       const items = [], jobs = [];
@@ -1591,9 +1593,15 @@ async function buildSnapshot(ids, { signal, progress, comments: withComments }) 
           // very tall pages: stay within what the GPU can draw
           raw = await canvasView.exportImage(scene.node(id), Math.min(scale, 8192 / Math.max(b.w, b.h)), 'raw');
         } catch (e) { pool.release(w); throw e; }
+        const spots = (links.get(id) ?? []).filter((l) => idSet.has(l.target)).flatMap((l) => {
+          const sn = scene.node(l.source);
+          if (!sn) return [];
+          const r = sn.bounds();
+          return [{ x: Math.round(r.x - b.x), y: Math.round(r.y - b.y), w: Math.round(r.w), h: Math.round(r.h), target: l.target, name: l.name }];
+        }).sort((a, b) => b.w * b.h - a.w * a.h);
         jobs.push(pool.encode(w, raw).then(async (bytes) => {
           const src = await dataUrl(bytes, 'image/webp');
-          items[i] = { id, x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '' };
+          items[i] = { id, x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '', ...(spots.length ? { links: spots } : {}) };
           size += src.length;
           progress(++done, ids.length);
         }).catch((e) => { failure ??= e; }));
@@ -1602,7 +1610,7 @@ async function buildSnapshot(ids, { signal, progress, comments: withComments }) 
       await Promise.all(jobs);
       if (failure) throw failure;
       if (size > SHARE_LIMIT) continue;
-      const html = snapshotHtml(docName(), items, { font, comments: withComments });
+      const html = snapshotHtml(docName(), items, { font, comments: withComments, mode });
       if (new Blob([html]).size <= SHARE_LIMIT) return html;
     }
     throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');
@@ -1614,7 +1622,10 @@ $('#share-btn').onclick = () => {
   // a selection of nested layers is listed by itself; otherwise every screen, with the selected ones ticked
   const ids = picked.some((id) => !roots.includes(id)) ? picked : roots;
   if (!ids.length) return toast('Nada para compartilhar');
-  const screens = ids.map((id) => { const b = scene.node(id).bounds(); return { id, name: info(id).node.name ?? id, w: b.w, h: b.h }; });
+  const screens = flowOrder(
+    ids.map((id) => { const b = scene.node(id).bounds(); return { id, name: info(id).node.name ?? id, x: b.x, y: b.y, w: b.w, h: b.h }; }),
+    linksOf(doc).links,
+  );
   openShare({ name: docName(), screens, checked: picked.length ? picked : ids, thumb: (s) => shareImage(s.id, Math.min(1, 320 / s.w, 320 / s.h)), build: buildSnapshot, toast, onComments: showComments });
 };
 // Right-click anywhere on the canvas: copy/paste, the link for agents, export, and a chat about the selection.

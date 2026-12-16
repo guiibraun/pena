@@ -124,11 +124,11 @@ try {
   share.configure({ url: `${url}/`, token: 'secret' });
   assert.ok(!JSON.stringify(share.status()).includes('secret'), 'the token never goes back to the page');
   const html = snapshotHtml('A <b> "t"', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:image/webp;base64,AA==', name: '"><script>x</script>' }]);
-  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('(100,50,null,-10,5)') && html.includes('id="loader"') && !html.includes('id="pop"'), html);
+  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('"comments":false') && html.includes('"ox":-10,"oy":5') && html.includes('id="loader"') && html.includes('id="stage"') && !html.includes('id="pop"'), html);
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); // the serialized viewer must parse
-  const withComments = snapshotHtml('t', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:,', name: '</script><b>' }], { comments: true });
+  const withComments = snapshotHtml('t', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:,', name: '</script><b>', links: [{ x: 10, y: 10, w: 20, h: 20, target: 's2', name: 'Próxima' }] }], { comments: true, mode: 'present' });
   const script = withComments.match(/<script>([\s\S]*)<\/script>/)[1];
-  assert.ok(withComments.includes('id="pop"') && !withComments.includes('💬') && !withComments.includes('✚') && !script.includes('</script><b>') && script.includes('"x":0,"y":0'), 'comment data cannot close the script and uses SVG icons');
+  assert.ok(withComments.includes('id="pop"') && !withComments.includes('💬') && !withComments.includes('✚') && !script.includes('</script><b>') && script.includes('"x":0,"y":0') && script.includes('"mode":"present"') && script.includes('"target":"s2"'), 'comment data cannot close the script and includes presentation mode/links');
   new Function(script);
 
   const link = await share.publish(html, 'Tela');

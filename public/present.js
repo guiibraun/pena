@@ -29,6 +29,36 @@ export function linksOf(doc) {
   return { links, rootOf };
 }
 
+// Orders screens by prototype flow (BFS from entry screens with outgoing links), then remaining screens by (y, x).
+export function flowOrder(screens, links) {
+  const byPos = [...screens].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+  const ids = new Set(byPos.map((s) => s.id));
+  const byId = new Map(byPos.map((s) => [s.id, s]));
+  const posIdx = new Map(byPos.map((s, i) => [s.id, i]));
+  const out = new Map(), inDeg = new Map(byPos.map((s) => [s.id, 0]));
+  for (const s of byPos) {
+    const targets = [...new Set((links.get(s.id) ?? []).map((l) => l.target).filter((t) => t !== s.id && ids.has(t)))]
+      .sort((a, b) => posIdx.get(a) - posIdx.get(b));
+    out.set(s.id, targets);
+    for (const t of targets) inDeg.set(t, inDeg.get(t) + 1);
+  }
+  const seen = new Set(), result = [];
+  const walk = (start) => {
+    const q = [start];
+    while (q.length) {
+      const id = q.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(byId.get(id));
+      for (const t of out.get(id) ?? []) if (!seen.has(t)) q.push(t);
+    }
+  };
+  for (const s of byPos) if (inDeg.get(s.id) === 0 && out.get(s.id).length) walk(s.id);
+  for (const s of byPos) if (out.get(s.id).length) walk(s.id);
+  for (const s of byPos) if (!seen.has(s.id)) result.push(s);
+  return result;
+}
+
 let dlg;
 export function openPresentation(ctx) {
   if (dlg?.open || !ctx.screens.length) return;
