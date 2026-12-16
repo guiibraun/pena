@@ -97,7 +97,16 @@ Exact reference: when the file is open in Pena, `Export([id], "html-css", "expor
 HTML + CSS, the same CSS Pena renders with. Use it to check a hard value (gradients, shadows, strokes); write the real
 code in the project's own style, not by pasting that file.
 
-## 5. Check
+## 5. Accessibility & web craft
+
+- **Native elements first:** `<button>` for actions, `<a href>` for navigation, never `<div onClick>`.
+- **Focus & keyboard:** style `:focus-visible` with a visible ≥ 2 px ring (never `outline: none` without a replacement); support Esc to close overlays, focus trapping inside modals, and restoring focus on close.
+- **Labels & names:** every input gets a visible `<label for>` (never placeholder-only), icon-only controls get `aria-label`, decorative icons get `aria-hidden="true"`.
+- **Form errors:** keep submit enabled and validate on submit; mark failing inputs with `aria-invalid="true"` and `aria-describedby` pointing to the inline error text, and focus the first invalid field.
+- **Typography:** use `font-variant-numeric: tabular-nums` on changing or aligned numbers, `text-wrap: balance` on headings, `text-wrap: pretty` on short descriptions, and ≥ `16px` input text on mobile (prevents iOS Safari zoom).
+- **Motion:** specify exact `transition-property` (never `transition: all`), optional subtle `scale(0.96)` press feedback on buttons, and honor `@media (prefers-reduced-motion: reduce)`.
+
+## 6. Check
 
 - Run the project (dev server, Storybook…) and compare with the screenshot: spacing, alignment, colors, typography,
   wrapping, icons.

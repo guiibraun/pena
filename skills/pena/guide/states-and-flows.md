@@ -15,7 +15,7 @@ screen says how you get to it and where it leads, through `connection` nodes on 
 - Screen states (empty, loading, error, success, filled form, modal open, item selected) are separate top-level
   screens next to the original, named `<Screen> — <State>`, e.g. `Login — Erro`. Copy the screen (`Copy`) and edit
   the copy; never redraw it.
-- A form starts with its submit disabled until the required fields are valid: draw both.
+- Keep a form's submit button enabled by default and validate on submit (showing inline errors next to failing fields); draw the loading/submitting state where the button is disabled while the request runs.
 
 ## Flows (when "Link screens" is on)
 

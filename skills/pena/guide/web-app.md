@@ -7,12 +7,12 @@ Functional product UI — never a marketing page.
 - Content uses an 8 px spacing scale: 8 / 12 / 16 / 24 / 32.
 
 ## Principles
-1. **One purpose per screen**: it answers one main question and has one primary action (top-right of the content header).
+1. **One purpose per screen**: it answers one main question and has one filled primary action (top-right of the content header); secondary actions stay neutral.
 2. **One dominant region**: the main chart/table/editor is visibly larger; secondary panels are subordinate. Avoid equal-weight grids of cards.
-3. **Self-explanatory**: clear text labels, icons never replace essential words, system state (loading, empty, error, selected) is visible.
+3. **Self-explanatory**: clear text labels, icons never replace essential words, system state (loading, empty, error, selected) is visible and never relies on color alone.
 4. **Progressive disclosure**: show essentials first; advanced controls appear in context (row actions, side panel).
 5. **Recognition over recall**: consistent placement of navigation and actions across screens; current location highlighted in the sidebar.
-6. **Density with calm**: 13–14 px UI text, 12 px secondary, tabular numbers right-aligned. Use separators or subtle row fills instead of boxes around everything.
+6. **Density with calm**: 13–14 px UI text, 12 px secondary, tabular numbers right-aligned. Group with space first (inter-group gap ≥ 2× intra-group), using separators or subtle row fills instead of boxes around everything.
 7. **Real data**: plausible names, amounts, dates and statuses — never "Lorem ipsum" or "Item 1".
 
 ## Charts

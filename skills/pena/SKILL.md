@@ -20,6 +20,7 @@ Pena is an infinite canvas design tool. A document is a tree of nodes (`frame`, 
 | `guide/slides.md` | Presentations | `read_skill({ path: "guide/slides.md" })` |
 | `guide/table.md` | Tables, data grids | `read_skill({ path: "guide/table.md" })` |
 | `guide/states-and-flows.md` | Interactive states and linking screens into flows | `read_skill({ path: "guide/states-and-flows.md" })` |
+| `guide/craft.md` | Visual craft (radii, spacing, type, color, copy, a11y) and screen reviews | `read_skill({ path: "guide/craft.md" })` |
 | `guide/code.md` | Implementing a design in the project's code | `read_skill({ path: "guide/code.md" })` |
 | `guide/tailwind.md` | Design to code with Tailwind | `read_skill({ path: "guide/tailwind.md" })` |
 
@@ -58,15 +59,18 @@ Pena has a browser the user sees live next to the canvas. Use it when they menti
 After finishing each section (not only at the end), call `TakeScreenshot([frameId])` inside `execute`, look at the image and check:
 - No collapsed layout (a `fill_container` child inside a `fit_content` parent collapses to 0).
 - Nothing clipped; container frames are large enough or use `fit_content`.
-- Text has enough contrast against its background.
-- Elements are aligned and spacing is consistent (use `gap`, not ad-hoc offsets).
+- Contrast passes (≥ 4.5:1 for normal text, ≥ 3:1 for large text and UI controls) and status never relies on color alone.
+- Alignment and spacing are consistent: use `gap` (inter-group ≥ 2× intra-group), shared edges, and concentric nested `cornerRadius` (`outer = inner + padding`).
+- Copy is real and clear: verb-first buttons, visible input labels (not placeholder-only), no generic placeholder text.
+
+For a full design critique or polish pass, read `guide/craft.md`.
 
 ## Style
 
-- Avoid generic AI look: not every element needs a card, a border, a shadow or a gradient. Use containers only when they have a structural purpose.
+- Avoid generic AI look: not every element needs a card, a border, a shadow or a gradient. Use containers only when they have a structural purpose; group with space first, dividers last.
 - Break repetitive grids with at least one distinctive element per screen (a bold heading, an asymmetric split, a large number).
-- Pick one accent color and reserve it for primary actions and key highlights.
-- Any Google Font can be used by name in `fontFamily`. Pair at most two families.
+- Pick one accent color and reserve it for one filled primary action per view and key highlights; keep secondary actions neutral (one color, one meaning).
+- Any Google Font can be used by name in `fontFamily`. Pair at most two families (for contrast, not similarity). Keep `fontWeight` ≥ 400 below 18 px.
 - Do not hand-draw logos, mascots or illustrations with paths — they look bad. Use a simple wordmark (styled text), a monogram in a shape, or an image fill.
 - For photos use image fills with real URLs, e.g. `https://images.unsplash.com/photo-<id>?w=1200` when you know a valid id, or `https://picsum.photos/seed/<word>/1200/800`.
 - When the design needs a specific image (hero art, an illustration, a product shot, a sharper version of a blurry one), call the `generate_image` tool (not inside `execute`): it saves a PNG next to the .pen and returns the fill to use. It takes 30-90 s and spends the user's ChatGPT plan, so generate only what the design needs and prefer stock URLs for generic photos.
