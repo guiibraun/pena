@@ -149,7 +149,7 @@ export function createView(canvasEl, scene, { background = [0.094, 0.094, 0.106,
     resize,
     // render a node (or the whole scene) to PNG/JPEG/WebP bytes at a scale, on a CPU surface
     async exportImage(node, scale = 2, format = 'png', quality = 92) {
-      view.drawExport(node, scale, format, quality); // first pass requests the images/icons at this scale
+      view.drawExport(node, scale, 'none'); // first pass only requests the images/icons at this scale
       await assetsSettled();
       return view.drawExport(node, scale, format, quality);
     },
@@ -157,18 +157,22 @@ export function createView(canvasEl, scene, { background = [0.094, 0.094, 0.106,
       const b = node.bounds(), [w, h] = [Math.max(1, Math.ceil(b.w * scale)), Math.max(1, Math.ceil(b.h * scale))];
       // GPU surface: images are textures; reading the result back works on it
       const s = surface.makeSurface({ width: w, height: h, alphaType: ck.AlphaType.Premul, colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB });
+      let img;
+      try {
       const c = s.getCanvas();
-      if (format !== 'png' && format !== 'webp') c.clear(ck.WHITE); else c.clear(ck.TRANSPARENT);
+      if (format !== 'png' && format !== 'webp' && format !== 'raw') c.clear(ck.WHITE); else c.clear(ck.TRANSPARENT);
       c.scale(scale, scale);
       c.translate(-b.x, -b.y);
       const pm = node.parent ? node.parent.worldMatrix() : [1, 0, 0, 0, 1, 0, 0, 0, 1];
       c.concat(pm);
       scene.time = 0; // animated shaders export their first frame (pen.dev does the same)
       scene.drawNode(c, node, [b.x - 1e5, b.y - 1e5, b.x + 1e5, b.y + 1e5], scale, pm);
-      const img = s.makeImageSnapshot();
-      const bytes = img.encodeToBytes(ck.ImageFormat[{ png: 'PNG', jpeg: 'JPEG', jpg: 'JPEG', webp: 'WEBP' }[format] ?? 'PNG'], quality);
-      img.delete(); s.delete();
-      return bytes;
+      if (format === 'none') return null;
+      img = s.makeImageSnapshot();
+      // raw: unencoded pixels, for callers that encode in a worker
+      if (format === 'raw') return { width: w, height: h, pixels: img.readPixels(0, 0, { width: w, height: h, alphaType: ck.AlphaType.Unpremul, colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB }).slice() }; // a copy: CanvasKit's array can be a view of the WASM heap
+      return img.encodeToBytes(ck.ImageFormat[{ png: 'PNG', jpeg: 'JPEG', jpg: 'JPEG', webp: 'WEBP' }[format] ?? 'PNG'], quality);
+      } finally { img?.delete(); s.delete(); }
     },
   };
   new ResizeObserver(resize).observe(canvasEl);

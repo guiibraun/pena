@@ -13,7 +13,8 @@ const CF_TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionG
 export async function openShare({ name, screens, checked, thumb, build, toast }) {
   const picked = new Set(checked);
   const copy = (url) => navigator.clipboard.writeText(url).then(() => toast('Link copiado'), () => toast('Selecione o link e copie'));
-  const close = () => { bg.remove(); removeEventListener('keydown', esc); };
+  let job = null; // AbortController of the snapshot being prepared
+  const close = () => { job?.abort(); bg.remove(); removeEventListener('keydown', esc); };
   const esc = (e) => e.key === 'Escape' && close();
   const error = h('p', { class: 'st-note st-error', role: 'alert' });
   const count = h('span', { class: 'share-count' });
@@ -38,7 +39,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
   const all = h('button', { class: 'btn', onclick: () => { for (const b of boxes) if (!b.checked) b.click(); } }, ic('list-checks'), 'Selecionar todas');
 
   const panel = h('div', { class: 'share-options' });
-  const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && close() },
+  const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && !job && close() },
     h('div', { class: 'share', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Compartilhar' },
       h('div', { class: 'share-screens' },
         h('div', { class: 'share-head' }, h('b', {}, 'Telas'), count, h('span', { style: { flex: 1 } }), screens.length > 1 && all),
@@ -124,18 +125,57 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
     h('button', { class: 'btn icon', title: 'Copiar link', 'aria-label': 'Copiar link', onclick: () => copy(link.url) }, ic('copy')),
     action({ class: 'btn icon', title: 'Despublicar', 'aria-label': 'Despublicar' }, [ic('trash-2')], async () => main(await api('DELETE', `/api/share?id=${link.id}`))));
 
+  async function run(state) {
+    const ctl = job = new AbortController();
+    const bar = h('progress', { class: 'share-progress', 'aria-label': 'Publicando…' });
+    const step = h('p', { class: 'st-note', role: 'status' }, 'Preparando telas…');
+    const cancel = h('button', { class: 'btn share-main', onclick: () => ctl.abort() }, 'Cancelar');
+    publish = null;
+    bg.querySelector('.share-screens').inert = true;
+    panel.replaceChildren(title(), section('Criando o link', bar, step, h('p', { class: 'st-note share-hint' }, 'Arquivos grandes podem levar um minuto. Fechar esta janela cancela.')), h('footer', {}, cancel));
+    try {
+      const html = await build(screens.filter((s) => picked.has(s.id)).map((s) => s.id), {
+        signal: ctl.signal,
+        progress: (done, total) => { bar.max = total; bar.value = done; step.textContent = `${done} de ${total} telas prontas`; },
+      });
+      ctl.signal.throwIfAborted();
+      bar.removeAttribute('value'); // indeterminate: the upload has no progress
+      step.textContent = 'Enviando…';
+      cancel.hidden = true; // once it is on its way, the link will exist
+      const link = await api('POST', '/api/share', { name, html });
+      done(link);
+    } catch (e) {
+      main(state);
+      if (!ctl.signal.aborted) error.textContent = e.message;
+    } finally {
+      job = null;
+      bg.querySelector('.share-screens').inert = false;
+    }
+  }
+
+  function done(link) {
+    publish = null;
+    error.textContent = '';
+    const url = h('input', { type: 'text', readOnly: true, value: link.url, 'aria-label': 'Link', onfocus: () => url.select() });
+    const label = h('span', {}, 'Copiar link');
+    const doCopy = () => navigator.clipboard.writeText(link.url).then(() => { label.textContent = 'Link copiado'; }, () => { url.focus(); toast('Selecione o link e copie'); });
+    panel.replaceChildren(title(),
+      section('Link pronto',
+        h('span', { class: 'share-ok' }, ic('check')),
+        h('p', { class: 'st-note', role: 'status' }, 'Quem tiver o link vê as telas, sem poder editar. Vence em 7 dias.'),
+        h('span', { class: 'st-control' }, url),
+        h('a', { class: 'btn share-cf-btn', href: link.url, target: '_blank', rel: 'noopener' }, ic('external-link'), 'Abrir link')),
+      h('footer', {},
+        h('button', { class: 'btn primary share-main', onclick: doCopy }, ic('copy'), label),
+        h('button', { class: 'btn share-main', onclick: async () => { try { main(await api('GET', '/api/share')); } catch (e) { error.textContent = e.message; } } }, 'Ver links ativos'),
+        error));
+    doCopy();
+  }
+
   function main(state) {
     if (!state.configured) return setup(state);
     error.textContent = '';
-    const label = h('span', {}, 'Publicar e copiar link');
-    publish = action({ class: 'btn primary share-main' }, [ic('link'), label], async () => {
-      label.textContent = 'Publicando…';
-      try {
-        const link = await api('POST', '/api/share', { name, html: await build(screens.filter((s) => picked.has(s.id)).map((s) => s.id)) });
-        main(await api('GET', '/api/share'));
-        copy(link.url);
-      } finally { label.textContent = 'Publicar e copiar link'; }
-    });
+    publish = h('button', { class: 'btn primary share-main', onclick: () => run(state) }, ic('link'), h('span', {}, 'Publicar e copiar link'));
     panel.replaceChildren(title(),
       section('Link', line('Acesso', 'Quem tiver o link'), line('Edição', 'Somente leitura'), line('Validade', '7 dias')),
       state.links.length ? section('Links ativos (e quando vencem)', h('div', { class: 'share-links' }, state.links.map(row))) : null,
@@ -146,6 +186,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
 
   try { main(await api('GET', '/api/share')); } catch (e) { error.textContent = e.message; panel.replaceChildren(title(), error); }
   for (const { img, s } of cards) {
+    while (job) await new Promise((r) => setTimeout(r, 300)); // thumbnails wait while a link is being made
     if (!bg.isConnected) return;
     try { img.src = await thumb(s); } catch {} // a layer that can't be drawn keeps an empty card
   }

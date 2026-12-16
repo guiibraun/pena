@@ -1549,21 +1549,61 @@ $('#export-btn').onclick = () => {
 // Share: the ticked screens as images behind a link (the dialog never lists the agents' notes and prompts).
 const SHARE_LIMIT = 25 * 1024 * 1024; // the Worker's KV value limit
 const shareImage = (id, scale) => exportNode(id, 'webp', { scale });
-async function buildSnapshot(ids) {
+// WebP encoding runs in workers (encode-worker.js); only the drawing stays on this thread.
+function encoderPool(signal, wasm) {
+  const all = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)) }, () => new Worker('/encode-worker.js'));
+  const idle = [...all], waiting = [];
+  const aborted = new Promise((_, fail) => signal.addEventListener('abort', () => fail(signal.reason), { once: true }));
+  aborted.catch(() => {});
+  const release = (w) => (waiting.length ? waiting.shift()(w) : idle.push(w));
+  return {
+    acquire: () => Promise.race([idle.length ? idle.pop() : new Promise((r) => waiting.push(r)), aborted]),
+    release,
+    encode: (w, job) => Promise.race([aborted, new Promise((ok, fail) => {
+      w.onmessage = ({ data }) => (data.error ? fail(new Error(data.error)) : ok(data.bytes));
+      w.onerror = (e) => fail(new Error(e.message || 'WebP encoding failed'));
+      w.postMessage({ ...job, wasm, quality: 92 }, [job.pixels.buffer]);
+    })]).finally(() => release(w)),
+    close: () => { all.forEach((w) => w.terminate()); URL.revokeObjectURL(wasm); },
+  };
+}
+async function buildSnapshot(ids, { signal, progress }) {
   await document.fonts.ready;
   const font = await dataUrl(await (await fetch('/fonts/instrument-sans.woff2')).arrayBuffer(), 'font/woff2');
-  for (const scale of [2, 1]) {
-    const items = [];
-    for (const id of ids) {
-      const b = scene.node(id).bounds();
-      // very tall pages: stay within what the GPU can draw
-      const src = await shareImage(id, Math.min(scale, 8192 / Math.max(b.w, b.h)));
-      items.push({ x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id).node.name ?? '' });
+  const wasm = await fetch('/vendor/canvaskit.wasm?full', { signal });
+  if (!wasm.ok) throw new Error(`canvaskit.wasm: ${wasm.status}`);
+  const pool = encoderPool(signal, URL.createObjectURL(await wasm.blob()));
+  try {
+    for (const scale of [2, 1]) {
+      const items = [], jobs = [];
+      let size = 0, done = 0, failure = null;
+      progress(0, ids.length);
+      for (const [i, id] of ids.entries()) {
+        const w = await pool.acquire(); // also caps how many raw screens sit in memory
+        signal.throwIfAborted();
+        if (failure || size > SHARE_LIMIT) { pool.release(w); break; }
+        let raw, b;
+        try {
+          b = scene.node(id).bounds();
+          // very tall pages: stay within what the GPU can draw
+          raw = await canvasView.exportImage(scene.node(id), Math.min(scale, 8192 / Math.max(b.w, b.h)), 'raw');
+        } catch (e) { pool.release(w); throw e; }
+        jobs.push(pool.encode(w, raw).then(async (bytes) => {
+          const src = await dataUrl(bytes, 'image/webp');
+          items[i] = { x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '' };
+          size += src.length;
+          progress(++done, ids.length);
+        }).catch((e) => { failure ??= e; }));
+        await new Promise((r) => setTimeout(r)); // let the progress paint and input through
+      }
+      await Promise.all(jobs);
+      if (failure) throw failure;
+      if (size > SHARE_LIMIT) continue;
+      const html = snapshotHtml(docName(), items, { font });
+      if (new Blob([html]).size <= SHARE_LIMIT) return html;
     }
-    const html = snapshotHtml(docName(), items, { font });
-    if (new Blob([html]).size <= SHARE_LIMIT) return html;
-  }
-  throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');
+    throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');
+  } finally { pool.close(); }
 }
 $('#share-btn').onclick = () => {
   const roots = expanded.filter((n) => n.enabled !== false && !['note', 'prompt', 'context'].includes(n.type)).map((n) => n.id);
