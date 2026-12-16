@@ -189,7 +189,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     const choice = (id, text, note) => h('label', { class: `share-choice${replace === id ? ' on' : ''}` },
       h('input', { type: 'radio', name: 'share-target', checked: replace === id, onchange: () => { replace = id; main(state); } }),
       h('span', {}, h('b', {}, text), h('small', {}, note)));
-    panel.replaceChildren(title(),
+    panel.replaceChildren(...[title(),
       section('Link', line('Acesso', 'Quem tiver o link'),
         state.commentsReady ? line('Comentários', toggle) : h('p', { class: 'st-note share-hint' }, 'Para receber comentários, atualize o Worker em “Trocar servidor” → Conectar automaticamente.')),
       state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row))) : null,
@@ -198,7 +198,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
         mine.length ? h('div', { class: 'share-choices' },
           mine.slice(0, 3).map((l) => choice(l.id, `Atualizar “${l.name || 'link'}”`, 'Mesmo endereço. Os comentários continuam presos às telas.')),
           choice(null, 'Criar um link novo', 'Endereço novo, começa sem comentários.')) : null,
-        error, summary, publish));
+        error, summary, publish)].filter(Boolean));
     refresh();
   }
 

@@ -103,10 +103,10 @@ export class Comments {
       sql.exec('DELETE FROM c WHERE id = ? OR parent = ?', row.id, row.id);
       return this.sendAll();
     }
-    if (!owner) return;
-    if (m.type === 'resolve') sql.exec('UPDATE c SET resolved = ? WHERE id = ? AND parent IS NULL', m.resolved ? 1 : 0, String(m.id));
-    else return;
-    this.sendAll();
+    if (m.type === 'resolve') {
+      sql.exec('UPDATE c SET resolved = ? WHERE id = ? AND parent IS NULL', m.resolved ? 1 : 0, String(m.id ?? ''));
+      return this.sendAll();
+    }
   }
 
   webSocketClose(ws) { this.presence(ws); }

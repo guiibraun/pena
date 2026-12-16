@@ -16,7 +16,8 @@ function viewer(W, H, screens, ox = 0, oy = 0) {
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>',
+    check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    reopen: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   };
   const ico = (name, size = 14) => {
     const s = document.createElementNS(SVG_NS, 'svg');
@@ -201,7 +202,7 @@ function viewer(W, H, screens, ox = 0, oy = 0) {
     text.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) f.requestSubmit(); };
     return f;
   }
-  const head = (title) => h('div', { className: 'head' }, h('b', { textContent: title }), h('button', { className: 'icon', title: 'Fechar (Esc)', ariaLabel: 'Fechar', onclick: close }, ico('x', 15)));
+  const head = (title, ...extra) => h('div', { className: 'head' }, h('b', { textContent: title }), ...extra, h('button', { className: 'icon', title: 'Fechar (Esc)', ariaLabel: 'Fechar', onclick: close }, ico('x', 15)));
 
   function openPop(fresh) {
     if (fresh) { pop.classList.remove('in'); pop.hidden = false; place(true); requestAnimationFrame(() => pop.classList.add('in')); }
@@ -239,14 +240,21 @@ function viewer(W, H, screens, ox = 0, oy = 0) {
     const c = all.find((k) => k.id === id), replies = all.filter((r) => r.parent === id);
     const same = pop.dataset.tid === id && !pop.hidden;
     const msgs = h('div', { className: 'msgs' }, msgNode(c), replies.map(msgNode));
-    if (same && pop.querySelector('.msgs') && pop.querySelector('.head b')) {
-      pop.querySelector('.head b').textContent = `${placeName(c)}${c.resolved ? ' · resolvido' : ''}`;
+    const resBtn = h('button', {
+      className: `icon${c.resolved ? ' done' : ''}`,
+      title: c.resolved ? 'Reabrir' : 'Resolver',
+      ariaLabel: c.resolved ? 'Reabrir' : 'Resolver',
+      onclick: () => send({ type: 'resolve', id: c.id, resolved: !c.resolved }),
+    }, ico(c.resolved ? 'reopen' : 'check', 15));
+    const header = head(`${placeName(c)}${c.resolved ? ' · resolvido' : ''}`, resBtn);
+    if (same && pop.querySelector('.msgs') && pop.querySelector('.head')) {
+      pop.querySelector('.head').replaceWith(header);
       pop.querySelector('.msgs').replaceWith(msgs);
       place(true);
       return;
     }
     pop.dataset.tid = id;
-    pop.replaceChildren(head(`${placeName(c)}${c.resolved ? ' · resolvido' : ''}`), msgs,
+    pop.replaceChildren(header, msgs,
       form('Responder…', 'Responder', (m) => send({ type: 'add', parent: id, ...m })));
     openPop(!same);
   }
@@ -362,15 +370,16 @@ body:has(aside:not(.off)) nav{transform:translateX(-340px)}
 #pop{position:fixed;top:0;left:0;z-index:4;width:320px;max-height:calc(100vh - 64px);display:flex;flex-direction:column;box-sizing:border-box;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 32px #0008;cursor:default;overflow:hidden;opacity:0;transition:opacity 160ms var(--ease)}
 #pop.in{opacity:1}
 #pop[hidden]{display:none}
-.head{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px 0 14px;border-bottom:1px solid var(--border)}
+.head{display:flex;align-items:center;gap:4px;min-height:44px;padding:0 8px 0 14px;border-bottom:1px solid var(--border)}
 .head b{flex:1;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.icon{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted)}
+button.icon.done{color:var(--ok)}
 .msgs{display:flex;flex-direction:column;gap:14px;padding:14px;overflow-y:auto}
 .msg{display:flex;gap:10px}.msg>div{min-width:0;flex:1}
 .line{display:flex;align-items:center;gap:6px;min-width:0}
 .line b{white-space:nowrap}.line small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 small.author{color:var(--primary)}
-.msg-act{display:flex;align-items:center;gap:2px;flex:none;opacity:0;transition:opacity 140ms var(--ease)}
+.msg-act{display:flex;align-items:center;gap:2px;flex:none;opacity:.55;transition:opacity 140ms var(--ease)}
 .msg:hover .msg-act,.msg:focus-within .msg-act{opacity:1}
 button.mini{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted)}
 button.danger{height:24px;padding:0 8px;border:0;border-radius:6px;background:var(--danger);color:#fff;font-size:11px;font-weight:600}

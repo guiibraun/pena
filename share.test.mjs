@@ -101,7 +101,9 @@ const env = {
   say(viewer, { type: 'add', parent: reply.id, author: 'M', text: 'x' });
   assert.equal(room.all().length, 2, 'replies are one level deep');
   say(viewer, { type: 'resolve', id: c.id, resolved: true });
-  assert.equal(room.one(c.id).resolved, 0, 'viewers cannot resolve');
+  assert.equal(room.one(c.id).resolved, 1, 'viewers can resolve a thread');
+  say(viewer, { type: 'resolve', id: c.id, resolved: false });
+  assert.equal(room.one(c.id).resolved, 0, 'viewers can reopen a thread');
   say(app, { type: 'resolve', id: c.id, resolved: true });
   assert.equal(room.one(c.id).resolved, 1);
   say(viewer, { type: 'add', parent: c.id, author: 'Marina', text: 'Ainda não' });
