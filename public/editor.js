@@ -1672,18 +1672,23 @@ const selKey = () => selection().join();
 // Images the models see as pictures; every other file is sent as a file (text inlined, PDFs as documents, the rest by path).
 const isImage = (a) => /^data:image\/(png|jpe?g|gif|webp);/.test(a.data);
 const fileIcon = (a) => (isImage(a) ? 'image' : /\.(html?|css|jsx?|tsx?|json|mjs|vue|svelte|py|go|rs|php|sql|sh)$/i.test(a.name) ? 'file-code' : /\.pdf$/i.test(a.name) ? 'file-text' : /\.(md|txt|csv)$/i.test(a.name) ? 'file-text' : 'file');
-// A user message in the log: text, then what went along (images, files, selected layer).
+// A user message in the log, one bubble like the composer: image thumbnails on top, then the chips of what went along
+// (skills, images from history, files, selected layer) inline before the text.
 // `files` are names (history) or attachments; `images` are data URLs, or a count when loaded from history.
 function logUser(text, skillNames, images, files, context) {
   chat.newTurn();
-  log('user', [...skillNames.map((s) => `/${s}`), text].filter(Boolean).join(' '));
-  if (Array.isArray(images)) for (const im of images) $('#log').append(h('img', { src: im.data, class: 'msg', style: { alignSelf: 'flex-end', maxWidth: '60%' } }));
+  const chip = (cls, icon, label, title) => h('span', { class: cls, title, 'data-i18n-ignore-attrs': true }, ic(icon, 12), h('span', { 'data-i18n-ignore': true }, label));
   const chips = [
-    ...(typeof images === 'number' && images ? [h('span', { class: 'att' }, ic('image', 12), `${images} imagem${images > 1 ? 'ns' : ''}`)] : []),
-    ...files.map((f) => h('span', { class: 'att' }, ic(fileIcon(typeof f === 'string' ? { name: f, data: '' } : f), 12), typeof f === 'string' ? f : f.name)),
-    ...(context ? [h('span', { class: 'att', title: 'Camada selecionada, enviada junto' }, ic('frame', 12), context)] : []),
+    ...skillNames.map((s) => chip('att skill', 'sparkles', s)),
+    ...(typeof images === 'number' && images ? [chip('att', 'image', `${images} imagem${images > 1 ? 'ns' : ''}`)] : []),
+    ...files.map((f) => chip('att', fileIcon(typeof f === 'string' ? { name: f, data: '' } : f), typeof f === 'string' ? f : f.name)),
+    ...(context ? [chip('att', 'frame', context, 'Camada selecionada, enviada junto')] : []),
   ];
-  if (chips.length) $('#log').append(h('div', { class: 'msg files' }, ...chips));
+  const thumbs = Array.isArray(images) && images.length ? h('div', { class: 'thumbs' }, images.map((im) => h('img', { src: im.data }))) : null;
+  const el = $('#log');
+  el.querySelector('.empty-chat')?.remove();
+  el.append(h('div', { class: 'msg user' }, thumbs, ...chips, text, copyBtn(() => [...skillNames.map((s) => `/${s}`), text].filter(Boolean).join(' '))));
+  el.scrollTop = 1e9;
 }
 function sendPrompt(prompt, shown = prompt, attached = [], skillNames = [], context = null, steer = false) {
   sending = true; paused = false;
