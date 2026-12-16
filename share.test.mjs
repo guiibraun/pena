@@ -52,5 +52,63 @@ try {
 
   delete env.SHARE_TOKEN;
   assert.equal((await fetch(url, { method: 'PUT', body: 'x', headers: { authorization: 'Bearer undefined' } })).status, 401, 'a Worker without a token accepts nothing');
+
+  // Auto-provision against a local fake Cloudflare API
+  const cfState = { accounts: [{ id: 'acc1', name: 'Personal' }, { id: 'acc2', name: 'Work' }], subdomain: 'demo', namespaces: [], uploaded: null, enabled: false };
+  const cfServer = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      if (req.headers.get('authorization') !== 'Bearer cf-api-tok') return Response.json({ success: false, errors: [{ message: 'Invalid token' }] }, { status: 401 });
+      const p = new URL(req.url).pathname;
+      if (p === '/accounts') return Response.json({ success: true, result: cfState.accounts });
+      if (p === '/accounts/acc2/workers/subdomain') return cfState.subdomain ? Response.json({ success: true, result: { subdomain: cfState.subdomain } }) : Response.json({ success: false }, { status: 404 });
+      if (p === '/accounts/acc2/storage/kv/namespaces' && req.method === 'GET') return Response.json({ success: true, result: cfState.namespaces });
+      if (p === '/accounts/acc2/storage/kv/namespaces' && req.method === 'POST') {
+        const { title } = await req.json();
+        const ns = { id: 'kv123', title };
+        cfState.namespaces.push(ns);
+        return Response.json({ success: true, result: ns });
+      }
+      if (p === '/accounts/acc2/workers/scripts/pena-share' && req.method === 'PUT') {
+        const fd = await req.formData();
+        cfState.uploaded = { metadata: JSON.parse(fd.get('metadata')), script: await fd.get('worker.js').text() };
+        return Response.json({ success: true, result: { id: 'pena-share' } });
+      }
+      if (p === '/accounts/acc2/workers/scripts/pena-share/subdomain' && req.method === 'POST') {
+        cfState.enabled = (await req.json()).enabled;
+        return Response.json({ success: true, result: { enabled: cfState.enabled } });
+      }
+      return Response.json({ success: false }, { status: 404 });
+    },
+  });
+  const cfApi = `http://127.0.0.1:${cfServer.port}`;
+  try {
+    await assert.rejects(share.provision({ apiToken: 'bad' }, cfApi), /inválido/);
+    const pick = await share.provision({ apiToken: 'cf-api-tok' }, cfApi);
+    assert.equal(pick.needsAccount, true);
+    assert.equal(pick.accounts.length, 2);
+
+    cfState.subdomain = '';
+    await assert.rejects(share.provision({ apiToken: 'cf-api-tok', accountId: 'acc2' }, cfApi), /workers\.dev/);
+
+    cfState.subdomain = 'demo';
+    const done = await share.provision({ apiToken: 'cf-api-tok', accountId: 'acc2' }, cfApi);
+    assert.equal(done.configured, true);
+    assert.equal(done.url, 'https://pena-share.demo.workers.dev');
+    assert.equal(cfState.enabled, true);
+    assert.equal(cfState.namespaces.length, 1);
+    assert.equal(cfState.uploaded.metadata.bindings.find((b) => b.name === 'SNAPSHOTS').namespace_id, 'kv123');
+    const secretBinding = cfState.uploaded.metadata.bindings.find((b) => b.name === 'SHARE_TOKEN');
+    assert.match(secretBinding.text, /^[a-f0-9]{64}$/);
+    assert.ok(cfState.uploaded.script.includes('env.SNAPSHOTS'));
+    const saved = fs.readFileSync(path.join(os.homedir(), '.pena', 'share.json'), 'utf8');
+    assert.ok(!saved.includes('cf-api-tok'), 'the Cloudflare API token must never be persisted');
+    assert.ok(saved.includes(secretBinding.text), 'the generated SHARE_TOKEN is saved');
+
+    // Re-running reuses the existing KV namespace instead of creating a duplicate
+    await share.provision({ apiToken: 'cf-api-tok', accountId: 'acc2' }, cfApi);
+    assert.equal(cfState.namespaces.length, 1);
+  } finally { cfServer.stop(true); }
 } finally { server.stop(true); }
 console.log('share ok');

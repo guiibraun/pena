@@ -1202,6 +1202,7 @@ const server = http.createServer(async (req, res) => {
       if (url === '/api/share' && req.method === 'POST') { const { html, name } = JSON.parse(await body(req)); return json(await share.publish(html, name)); }
       if (url === '/api/share' && req.method === 'DELETE') return json(await share.unpublish(q.get('id')));
       if (url === '/api/share/config' && req.method === 'POST') return json(share.configure(JSON.parse(await body(req))));
+      if (url === '/api/share/cloudflare' && req.method === 'POST') return json(await share.provision(JSON.parse(await body(req))));
       // --- settings (providers, MCP) ---
       if (url === '/api/mcp/health') return json(mcpState);
       if (url === '/api/mcp/reconnect' && req.method === 'POST') return json(await mcpCheck({ reset: true }));

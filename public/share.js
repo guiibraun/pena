@@ -4,6 +4,10 @@ import { h, ic } from './ui.js';
 import { getLocale } from './i18n.js';
 
 const api = (method, url, body) => fetch(url, { method, body: body && JSON.stringify(body) }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(await r.text()))));
+const CF_TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify([
+  { key: 'workers_scripts', type: 'edit' },
+  { key: 'workers_kv_storage', type: 'edit' },
+]))}&accountId=*&zoneId=all&name=${encodeURIComponent('Pena Share')}`;
 
 // screens: [{ id, name, w, h }]; checked: ids ticked at the start; thumb(screen) → image url; build(ids) → the page
 export async function openShare({ name, screens, checked, thumb, build, toast }) {
@@ -61,12 +65,54 @@ export async function openShare({ name, screens, checked, thumb, build, toast })
 
   function setup(state) {
     publish = null;
+    error.textContent = '';
+    const apiToken = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Cole o API Token da Cloudflare' });
+    const accountSelect = h('select', {});
+    const accountWrap = field('Conta Cloudflare', accountSelect);
+    accountWrap.hidden = true;
+    const label = h('span', {}, 'Conectar automaticamente');
+    const go = action({ class: 'btn primary share-main' }, [label], async () => {
+      label.textContent = 'Configurando na Cloudflare…';
+      try {
+        const res = await api('POST', '/api/share/cloudflare', {
+          apiToken: apiToken.value,
+          accountId: accountWrap.hidden ? undefined : accountSelect.value,
+        });
+        if (res.needsAccount) {
+          accountSelect.replaceChildren(...res.accounts.map((a) => h('option', { value: a.id }, a.name)));
+          accountWrap.hidden = false;
+          accountSelect.focus();
+          return;
+        }
+        toast('Cloudflare conectada');
+        main(res);
+      } finally { label.textContent = 'Conectar automaticamente'; }
+    });
+    apiToken.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); });
+    panel.replaceChildren(title(),
+      section('Conectar Cloudflare',
+        h('p', { class: 'st-note' }, 'Os links ficam na sua conta gratuita da Cloudflare. O Pena cria e publica tudo automaticamente.'),
+        h('a', { class: 'btn share-cf-btn', href: CF_TOKEN_URL, target: '_blank', rel: 'noopener' }, ic('external-link'), '1. Gerar token na Cloudflare'),
+        h('p', { class: 'st-note share-hint' }, 'Abre já preenchido. Clique em Continuar → Criar token → Copiar.'),
+        field('2. Cole o token aqui', apiToken),
+        h('p', { class: 'st-note share-hint' }, 'Usado só agora para publicar o Worker — não fica salvo.'),
+        accountWrap,
+        error),
+      h('button', { class: 'btn share-server', onclick: () => manualSetup(state) }, 'Já tenho um Worker (manual)'),
+      h('footer', {}, go));
+    apiToken.focus();
+  }
+
+  function manualSetup(state) {
+    publish = null;
+    error.textContent = '';
     const url = h('input', { type: 'url', placeholder: 'https://pena-share.sua-conta.workers.dev', value: state.url });
     const token = h('input', { type: 'password', autocomplete: 'off' });
     panel.replaceChildren(title(),
-      section('Sua Cloudflare',
-        h('p', { class: 'st-note' }, 'Os links ficam na sua conta. Publique o Worker da pasta share uma vez (passos no README) e informe os dados aqui.'),
+      section('Configuração manual',
+        h('p', { class: 'st-note' }, 'Informe o endereço e o token de um Worker já publicado.'),
         field('Endereço do Worker', url), field('Token', token), error),
+      h('button', { class: 'btn share-server', onclick: () => setup(state) }, '← Configurar automaticamente'),
       h('footer', {}, action({ class: 'btn primary share-main' }, ['Salvar'], async () => main(await api('POST', '/api/share/config', { url: url.value, token: token.value })))));
     url.focus();
   }

@@ -138,6 +138,9 @@ textarea.input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .share-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .share-link a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }
 .share-server { align-self: flex-start; margin: -12px 0 0 -12px; color: var(--muted-foreground); }
+.share-cf-btn { justify-content: center; height: 36px; border: 1px solid var(--border); background: var(--muted-bg); text-decoration: none; font-weight: 500; }
+.share-cf-btn:hover { background: var(--card); }
+.share-hint { margin: -4px 0 0; font-size: 12px; }
 .share-options footer { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
 .share-summary { margin: 0; text-align: center; }
 .share-main { width: 100%; height: 40px; flex: none; border-radius: var(--radius-lg); font-size: 14px; font-weight: 600; }
