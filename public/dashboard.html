@@ -25,12 +25,12 @@
   .d.primary:hover { filter: brightness(1.08); }
   .d.outline { height: 36px; padding: 0 14px; border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--border); }
 
-  .head { position: relative; display: flex; align-items: center; gap: 14px; height: 86px; flex: none; padding: 0 48px; border-bottom: 1px solid var(--border); }
+  .head { position: relative; display: flex; align-items: center; gap: 14px; height: 86px; flex: none; padding: 0 48px; box-shadow: inset 0 -1px var(--border); }
   .brand { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--foreground); font-size: 20px; font-weight: 700; cursor: pointer; }
   .brand .ic { color: var(--primary); }
   .brand:focus-visible { outline: 2px solid var(--ring); }
   .grow { flex: 1; }
-  .search { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: 468px; height: 42px; padding: 0 14px; border-radius: var(--radius-lg); background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+  .search { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: 468px; height: 42px; padding: 0 14px; border-radius: var(--radius-lg); background: var(--sidebar); box-shadow: inset 0 0 0 1px var(--border); }
   .search:focus-within { box-shadow: inset 0 0 0 1.5px var(--primary); }
   .search > span > .ic { color: var(--muted-foreground); }
   .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--foreground); font-size: 14px; }
@@ -41,13 +41,12 @@
   .search .clear:hover { background: var(--secondary); }
   .head .open-btn { height: 40px; }
   .head .new-btn { height: 40px; padding: 0 18px; }
-  .head .tools { display: flex; gap: 2px; }
   @media (max-width: 1360px) {
     .head { padding: 0 20px; gap: 8px; }
     .search { position: static; transform: none; width: auto; flex: 1; min-width: 120px; max-width: 468px; }
     .head .grow { display: none; }
     body[data-screen=welcome] .head .grow { display: block; }
-    body:not([data-screen=welcome]) .head .open-btn { margin-left: auto; }
+    body:not([data-screen=welcome]) .head #agent { margin-left: auto; }
   }
   @media (max-width: 860px) { .search kbd, .head .lbl { display: none; } }
 
@@ -55,7 +54,7 @@
   .files, .results { padding: 44px clamp(20px, 8.9vw, 128px) 48px; display: flex; flex-direction: column; gap: 24px; }
   .results { padding-top: 32px; gap: 28px; }
   .title { display: flex; align-items: center; gap: 8px; }
-  h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -1px; line-height: 1.2; text-wrap: balance; min-width: 0; overflow-wrap: anywhere; }
+  h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -1px; line-height: normal; text-wrap: balance; min-width: 0; overflow-wrap: anywhere; }
   .title h1 { flex: 1; }
   .title .count { color: var(--muted-foreground); font-size: 14px; font-weight: 500; }
   .bar-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -70,7 +69,7 @@
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 24px; }
   .file { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .card-open { display: block; width: 100%; height: 202px; padding: 0; border: 0; border-radius: var(--file-radius); background: var(--card) top center / cover no-repeat; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted-foreground); cursor: pointer; transition-property: box-shadow; transition-duration: 0.12s; }
+  .card-open { display: block; width: 100%; height: 202px; padding: 0; border: 0; border-radius: var(--file-radius); background: var(--muted-bg) top center / cover no-repeat; color: var(--muted-foreground); cursor: pointer; transition-property: box-shadow; transition-duration: 0.12s; }
   .card-open .ic { margin: 0 auto; display: block; }
   .file:hover .card-open { box-shadow: 0 0 0 1px var(--primary); }
   .meta { display: flex; align-items: center; gap: 8px; }
@@ -98,7 +97,7 @@
   .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 390px; text-align: center; }
   .empty > .ic { color: var(--muted-foreground); }
   .empty h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--foreground); }
-  .empty p { margin: 0; max-width: 520px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; line-height: 1.45; text-wrap: pretty; }
+  .empty p { margin: 0; max-width: 520px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; line-height: normal; text-wrap: pretty; }
   .empty .d { height: 40px; padding: 0 16px; background: var(--secondary); }
 
   /* 06 first access */
@@ -135,7 +134,7 @@
 
   /* Dialogs (10–14) */
   .d-modal-bg { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: var(--overlay); }
-  .d-modal { display: flex; flex-direction: column; gap: 22px; width: min(544px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 24px; background: var(--popover); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 16px 48px #00000066; color: var(--foreground); }
+  .d-modal { display: flex; flex-direction: column; gap: 22px; width: min(544px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 24px; background: var(--popover); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--border), 0 16px 48px #00000066; color: var(--foreground); }
   .d-modal header, .d-modal footer { display: flex; align-items: center; gap: 10px; }
   .d-modal header > .ic { width: 20px; height: 20px; color: var(--primary); }
   .d-modal header > svg { width: 20px; height: 20px; }
@@ -148,12 +147,13 @@
   .zone b { font-size: 15px; font-weight: 500; }
   .zone small { color: var(--muted-foreground); font-size: 13px; }
   .fld { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 500; }
+  .fld:has(textarea) { gap: 10px; }
   .box { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--radius-lg); background: var(--muted-bg); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); font-size: 14px; font-weight: 500; text-align: left; outline: none; }
   .box:focus-visible { box-shadow: inset 0 0 0 1.5px var(--primary); }
   .box span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .box .ic { width: 15px; height: 15px; color: var(--muted-foreground); }
   button.box { cursor: pointer; }
-  textarea.box { display: block; padding: 12px; min-height: 64px; resize: vertical; font-weight: 400; line-height: 1.45; }
+  textarea.box { display: block; padding: 12px; min-height: 64px; max-height: 200px; field-sizing: content; resize: none; font-weight: 400; line-height: 1.45; }
   textarea.box::placeholder { color: var(--muted-foreground); }
   .err { color: var(--destructive) !important; font-size: 13px !important; }
   .err:empty { display: none; }
@@ -172,15 +172,16 @@
   .entry span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .entry.on { background: var(--accent-bg); color: var(--accent-foreground); }
   .entry.on .ic { color: var(--primary); }
-  .shot { display: grid; place-items: center; padding: 16px; border-radius: 12px; background: var(--background); }
-  .shot img { display: block; max-width: 100%; height: 172px; object-fit: contain; border-radius: 10px; }
+  .shot { display: grid; place-items: center; padding: 16px 72px; border-radius: 12px; background: var(--background); }
+  .shot img { display: block; width: 100%; height: 172px; object-fit: cover; object-position: top; border-radius: 10px; }
   .shot-file { display: flex; align-items: center; gap: 10px; }
   .shot-file > .ic { width: 18px; height: 18px; color: var(--muted-foreground); }
   .shot-file b { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .shot-file small { color: var(--muted-foreground); font-size: 13px; }
 
   /* Menus opened from here (59) */
-  .menu { min-width: 246px; padding: 6px; background: var(--popover); border-radius: 12px; box-shadow: 0 0 0 1px var(--border), 0 10px 30px #00000066; }
+  .menu { display: flex; flex-direction: column; gap: 2px; min-width: 246px; margin-top: 2px; padding: 6px; background: var(--popover); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border), 0 10px 30px #00000066; }
+  .menu > div:not([class]) { display: flex; flex-direction: column; gap: 2px; }
   .menu .item:not(.skill) { min-height: 40px; gap: 12px; padding: 0 12px; border-radius: var(--radius-md); color: var(--foreground); font-size: 13px; font-weight: 500; }
   .menu .item:hover, .menu .item.on, .menu .item:focus-visible { background: var(--secondary); outline: none; }
   .menu .item > .ic { color: var(--secondary-foreground); }
@@ -199,6 +200,9 @@
   .prompt .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 48px; padding: 8px; }
   .prompt .bar .btn { color: var(--secondary-foreground); }
   .prompt .bar .btn.on { background: var(--accent-bg); color: var(--accent-foreground); }
+  .prompt .bar :is(#rule-states, #rule-flows, #agents) { width: auto; height: 28px; gap: 6px; padding: 0 8px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--border); font-size: 12px; }
+  .prompt .bar :is(#rule-states, #rule-flows, #agents).on { color: var(--foreground); box-shadow: inset 0 0 0 1px var(--primary); }
+  .prompt .bar :is(#rule-states, #rule-flows, #agents).on > .ic { color: var(--primary); }
   .prompt .send { width: 32px; height: 32px; border-radius: var(--radius-lg); border: 0; background: var(--primary); color: var(--primary-foreground); display: grid; place-items: center; cursor: pointer; }
   .prompt .send:disabled { opacity: 0.4; cursor: default; }
   .att { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: var(--radius-md); font-size: 12px; }
@@ -215,12 +219,10 @@
     <button class="clear" id="clear" title="Limpar busca" aria-label="Limpar busca" data-icon="x" hidden></button>
   </div>
   <div class="grow" data-files></div>
+  <button class="d icon" id="agent" title="Criar com o agente" aria-label="Criar com o agente" data-icon="sparkles"></button>
   <button class="d open-btn" id="open" data-files data-icon="folder-open"><span class="lbl">Abrir arquivo</span></button>
   <button class="d primary new-btn" id="new" data-files data-icon="plus"><span class="lbl">Novo arquivo</span></button>
-  <div class="tools">
-    <button class="d icon" id="agent" title="Criar com o agente" aria-label="Criar com o agente" data-icon="sparkles"></button>
-    <button class="d icon" id="open-settings" title="Configurações" aria-label="Configurações" data-icon="settings"></button>
-  </div>
+  <button class="d icon" id="open-settings" title="Configurações" aria-label="Configurações" data-icon="settings"></button>
 </header>
 
 <main>
@@ -400,8 +402,8 @@
   } }, ic(icon), label)));
 
   const refreshModel = async () => {
-    const p = pref();
-    q('#model').replaceChildren(...[brandIcon(p.provider.split('-')[0], 14), h('span', { 'data-i18n-ignore': true }, await modelLabel()), ic('chevron-down', 14)].filter(Boolean));
+    const label = await modelLabel(), p = pref();
+    q('#model').replaceChildren(...[brandIcon(p.provider.split('-')[0], 14), h('span', { 'data-i18n-ignore': true }, label), ic('chevron-down', 14)].filter(Boolean));
     q('#effort').replaceChildren(ic('zap', 14), t(EFFORT_LABEL[p.effort] ?? p.effort ?? '—'));
   };
   q('#model').onclick = (e) => pickModel(e.currentTarget, refreshModel);
@@ -454,7 +456,6 @@
       h('button', { class: 'zone', onclick: pick }, ic('file-up', 28), h('b', {}, 'Arraste um arquivo .fig aqui'), h('small', {}, 'Você poderá escolher a página para importar.')),
       h('p', {}, 'Para importar apenas uma seleção, copie as camadas no Figma e cole no editor do Pena.'),
     ], [
-      h('button', { class: 'd', style: { marginRight: 'auto' }, onclick: () => (closeDialog(), newFile()) }, ic('file-plus'), 'Criar arquivo novo'),
       cancel(),
       h('button', { class: 'd primary', onclick: pick }, ic('folder-open'), 'Escolher arquivo .fig'),
     ]);
@@ -566,7 +567,8 @@
     const parts = data.dir.split(/[\\/]/).filter(Boolean);
     const sep = data.dir.includes('\\') ? '\\' : '/';
     const full = (n) => (sep === '/' ? '/' : '') + parts.slice(0, n).join(sep);
-    const from = Math.max(0, parts.length - 3);
+    const inHome = data.home && data.dir.startsWith(data.home + sep);
+    const from = Math.max(inHome ? data.home.split(/[\\/]/).filter(Boolean).length : 0, parts.length - 3);
     const list = h('div', { class: 'entries' },
       data.entries.map((e) => {
         const file = e.kind !== 'dir';
@@ -583,7 +585,7 @@
     return [
       h('div', { class: 'path' },
         h('button', { class: 'd icon', title: 'Pasta acima', 'aria-label': 'Pasta acima', disabled: !data.parent, onclick: () => navigate(data.parent) }, ic('arrow-up')),
-        h('button', { class: 'd icon', title: 'Início', 'aria-label': 'Início', onclick: () => navigate(data.home) }, ic('house')),
+        !inHome && h('button', { class: 'd icon', title: 'Início', 'aria-label': 'Início', onclick: () => navigate(data.home) }, ic('house')),
         h('div', { class: 'crumbs', 'data-i18n-ignore': true }, parts.slice(from).flatMap((p, i) => [
           i > 0 && ic('chevron-right', 14),
           from + i === parts.length - 1 ? h('b', {}, p) : h('button', { onclick: () => navigate(full(from + i + 1)) }, p),
@@ -627,7 +629,7 @@
       h('label', { class: 'fld', for: 'new-name' }, 'Nome do arquivo', name),
       h('div', { class: 'fld' }, h('span', { id: 'new-where' }, 'Salvar em'),
         h('button', { class: 'box', 'aria-describedby': 'new-where', title: data.dir, 'data-i18n-ignore-attrs': true, onclick: () => chooseFolder(data.dir) },
-          h('span', { 'data-i18n-ignore': true }, data.dir.startsWith(data.home) ? `~${data.dir.slice(data.home.length)}` : data.dir), ic('folder-open', 15))),
+          h('span', { 'data-i18n-ignore': true }, (data.dir.startsWith(data.home) ? data.dir.slice(data.home.length) || '~' : data.dir).split(/[\\/]/).filter(Boolean).join(' / ')), ic('folder-open', 15))),
       error,
     ], [cancel(), h('button', { class: 'd primary', onclick: create }, ic('plus'), 'Criar arquivo')]);
     name.focus();

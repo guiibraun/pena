@@ -12,6 +12,8 @@ import { brandIcon } from './brands.js';
 import { renderProps } from './props.js';
 import { slashSkills, agentsButton, agentsPref, designButtons, designPref } from './composer.js';
 import { openSettings } from './settings.js';
+import { openShare } from './share.js';
+import { snapshotHtml } from './snapshot.js';
 import { createChatLog, copyBtn, handoffRoute } from './chatlog.js';
 import { createPresence } from './presence.js';
 import { pushBounded } from './history.js';
@@ -20,7 +22,7 @@ window.penaSettings = openSettings;
 $('#open-settings').onclick = () => openSettings();
 
 hydrateIcons();
-$('#send').append(ic('arrow-up', 15));
+$('#send').append(ic('arrow-up', 16));
 
 // ---------------------------------------------------------------- state
 let doc = migrate({ children: [] }), expanded = [], view = new Map();
@@ -415,7 +417,6 @@ function afterRender() {
 }
 const renderPanel = () => {
   document.body.classList.toggle('no-sel', !selected); // no selection, no inspector (unless the file's variables were asked for)
-  if (selected) document.body.classList.remove('show-doc');
   renderProps({ doc, view, selected, info, elOf, commit, select, exportNode, theme, isPath, toast, download, copyLink, openLib, assetUrl });
 };
 
@@ -1147,14 +1148,14 @@ function renderLayers() {
     const kids = n.children?.length > 0, isOpen = open.has(n.id);
     const row = h('div', {
       class: `row${isSel(n.id) ? ' sel' : ''}${n.reusable ? ' comp' : isPath(n.id) || n._ref ? ' inst' : ''}${n.enabled === false ? ' hidden' : ''}`,
-      'data-id': n.id, style: { paddingLeft: `${4 + depth * 14}px` },
+      'data-id': n.id, style: { paddingLeft: `${8 + depth * 14}px` },
       onclick: (e) => { const multi = e.shiftKey || e.metaKey || e.ctrlKey; select(n.id, multi); if (layerQuery && !multi) fitSelection(); },
       ondblclick: (e) => { if (!e.target.closest('.tw')) rename(row, n); },
       oncontextmenu: (e) => { e.preventDefault(); if (!isSel(n.id)) select(n.id); selectionMenu(e, false); },
       onpointerenter: () => { hovered = n.id; drawOverlay({ remeasure: true }); },
     },
       h('span', { class: `tw${isOpen ? ' open' : ''}`, onclick: (e) => { e.stopPropagation(); isOpen ? open.delete(n.id) : open.add(n.id); renderLayers(); } }, kids && ic('chevron-right')),
-      ic(layerIcon(n), 15),
+      ic(layerIcon(n), 16),
       h('span', { class: 'nm' }, layerLabel(n)),
       h('span', { class: 'eye', title: 'Mostrar/ocultar', onclick: (e) => { e.stopPropagation(); commit((api) => api.Update(n.id, { enabled: n.enabled === false })); } }, ic(n.enabled === false ? 'eye-off' : 'eye', 14)));
     rows.push(row);
@@ -1201,21 +1202,34 @@ async function insertInstance(comp) {
     return api.Insert(parent, { type: 'ref', ref: comp.id, name: comp.name, x: Math.round(pos.x), y: Math.round(pos.y) });
   }, { select: (id) => id });
 }
+// ponytail: thumbnails are cached per component id until the panel is opened again, a doc revision key if they go stale too often
+const compThumbs = new Map();
+function compThumb(c) {
+  const img = h('img', { alt: '' });
+  if (!compThumbs.has(c.id)) compThumbs.set(c.id, exportNode(c.id, 'png', { scale: 1 }).catch(() => null));
+  compThumbs.get(c.id).then((url) => (url ? (img.src = url) : img.replaceWith(ic('component', 18))));
+  return img;
+}
 function renderComponents() {
   if (!$('#pane-components').classList.contains('on')) return;
-  const list = components();
+  const q = $('#comp-q').value.trim().toLowerCase();
+  const list = components().filter((c) => !q || (c.name ?? c.id).toLowerCase().includes(q));
   const libs = Object.entries(doc.imports ?? {});
   $('#components').replaceChildren(
-    h('div', { class: 'lib-head' }, h('b', {}, 'Bibliotecas'), h('button', { class: 'btn icon', title: 'Vincular biblioteca (.pen)', onclick: (e) => pickLibrary(e.currentTarget) }, ic('plus'))),
-    ...libs.map(([alias, rel]) => h('div', { class: 'comp-card', title: rel, 'data-i18n-ignore-attrs': true, onclick: () => openLib(`${alias}:`) },
-      ic('library'), h('span', { 'data-i18n-ignore': true }, rel.split('/').pop().replace(/\.pen$/, '')), h('small', { 'data-i18n-ignore': true }, alias === rel.split('/').pop().replace(/\.pen$/, '').toLowerCase() ? '' : alias),
-      h('button', { class: 'btn icon', title: 'Remover biblioteca', onclick: (e) => { e.stopPropagation(); const { [alias]: _, ...rest } = doc.imports; setImports(rest); } }, ic('x')))),
-    h('div', { class: 'lib-head' }, h('b', {}, 'Componentes')),
-    ...(list.length ? list.map((c) => h('div', { class: 'comp-card', onclick: () => { select(c.id); fitSelection(); } },
-      ic('component'), h('span', { 'data-i18n-ignore': true }, c.name ?? c.id), h('small', {}, `${countInstances(c.id)} inst.`),
-      h('button', { class: 'btn icon', title: 'Inserir instância', onclick: (e) => { e.stopPropagation(); insertInstance(c); } }, ic('plus'))))
-      : [h('div', { class: 'hint', style: { padding: '16px 10px' } }, 'Nenhum componente. Selecione um frame e clique em “Criar componente” no painel de propriedades (⌘⌥K).')]));
+    h('div', { class: 'lib-head' }, h('b', {}, 'Bibliotecas'), h('button', { class: 'btn icon', title: 'Vincular biblioteca (.pen)', onclick: (e) => pickLibrary(e.currentTarget) }, ic('plus', 16))),
+    h('div', { class: 'lib-row on' }, ic('file', 16), h('span', {}, 'Neste arquivo')),
+    ...libs.map(([alias, rel]) => h('div', { class: 'lib-row', title: rel, 'data-i18n-ignore-attrs': true, onclick: () => openLib(`${alias}:`) },
+      ic('library', 16), h('span', { 'data-i18n-ignore': true }, rel.split('/').pop().replace(/\.pen$/, '')),
+      h('button', { class: 'btn icon', title: 'Remover biblioteca', onclick: (e) => { e.stopPropagation(); const { [alias]: _, ...rest } = doc.imports; setImports(rest); } }, ic('x', 14)))),
+    h('button', { class: 'lib-link', onclick: (e) => pickLibrary(e.currentTarget) }, ic('link', 14), 'Vincular biblioteca'),
+    h('div', { class: 'lib-head lib-count' }, h('b', {}, 'Neste arquivo'), h('small', {}, list.length === 1 ? '1 item' : `${list.length} itens`)),
+    list.length
+      ? h('div', { class: 'comp-grid' }, list.map((c) => h('div', { class: 'comp-tile', title: `${c.name ?? c.id} · ${countInstances(c.id)} inst.`, onclick: () => { select(c.id); fitSelection(); }, ondblclick: () => insertInstance(c) },
+        h('div', { class: 'thumb' }, compThumb(c), h('button', { class: 'btn icon', title: 'Inserir instância', onclick: (e) => { e.stopPropagation(); insertInstance(c); } }, ic('plus', 14))),
+        h('span', { 'data-i18n-ignore': true }, c.name ?? c.id))))
+      : h('div', { class: 'hint', style: { padding: '8px 0' } }, q ? 'Nenhum componente encontrado' : 'Nenhum componente. Selecione um frame e clique em “Criar componente” no painel de propriedades (⌘⌥K).'));
 }
+$('#comp-q').oninput = () => renderComponents();
 $('#tool-component').onclick = (e) => {
   const list = components();
   menu(e.currentTarget, list.length ? [{ head: 'Inserir componente' }, ...list.map((c) => ({ label: c.name ?? c.id, raw: true, icon: 'component', run: () => insertInstance(c) }))] : [{ head: 'Nenhum componente no arquivo' }]);
@@ -1230,6 +1244,7 @@ $$('#rail [data-tab]').forEach((b) => (b.onclick = () => {
   body.remove('no-left');
   $$('#rail [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
   showPane(b.dataset.tab);
+  if (b.dataset.tab === 'components') compThumbs.clear();
   renderLayers(); renderComponents();
 }));
 if (innerWidth < 1200) document.body.classList.add('no-left'); // a narrow window starts with the canvas, the rail has the names
@@ -1473,27 +1488,22 @@ function wrapInFrame(id) {
 function setLinksHidden(v) {
   linksHidden = v; selConn = null;
   localStorage.setItem('pena.linksHidden', v ? '1' : '');
-  $('#hide-links').classList.toggle('on', v);
+  $('#hide-links').classList.toggle('off', v);
   if (v) { links.replaceChildren(); linkLabels.clear(); }
   drawOverlay({ remeasure: true });
 }
 $('#hide-links').onclick = () => setLinksHidden(!linksHidden);
-$('#hide-links').classList.toggle('on', linksHidden);
+$('#hide-links').classList.toggle('off', linksHidden);
 $('#browser-btn').onclick = $('#rail-browser').onclick = () => toggleBrowser();
 // both side panels at once; the inspector comes back on the next selection anyway
 $('#panels-toggle').onclick = () => {
   const b = document.body.classList, hide = !(b.contains('no-left') && b.contains('no-props'));
   b.toggle('no-left', hide); b.toggle('no-props', hide);
 };
-// The file's variables and themes are the inspector's document view, shown here without a selection.
-function showDoc() {
-  const b = document.body.classList, on = !b.contains('show-doc') || b.contains('no-props') || b.contains('browser-open');
-  if (on && selected) setSelection([]);
-  if (b.contains('browser-open')) toggleBrowser(false);
-  b.toggle('show-doc', on); b.remove('no-props');
-}
-$('#vars-btn').onclick = $('#rail-vars').onclick = $('#comp-vars').onclick = showDoc;
-new MutationObserver(() => { const on = document.body.classList.contains('show-doc'); $('#vars-btn').classList.toggle('on', on); $('#rail-vars').classList.toggle('on', on); $('#rail-browser').classList.toggle('on', document.body.classList.contains('browser-open')); })
+// The file's variables and themes: the Variables dialog (docs/v2/layout.pen 30). getDoc, because a reload swaps doc.
+const openVars = () => import('./variables.js').then((m) => m.openVariables({ getDoc: () => doc, commit, toast }));
+$('#vars-btn').onclick = $('#rail-vars').onclick = $('#comp-vars').onclick = openVars;
+new MutationObserver(() => $('#rail-browser').classList.toggle('on', document.body.classList.contains('browser-open')))
   .observe(document.body, { attributeFilter: ['class'] });
 $('#appearance-btn').onclick = () => {
   const light = document.documentElement.dataset.appearance !== 'light';
@@ -1528,6 +1538,34 @@ $('#export-btn').onclick = (e) => {
   const n = selection().length;
   const figNote = !selected ? ' — documento inteiro' : n > 1 ? ` — ${n} camadas` : '';
   menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' ? label + figNote : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
+};
+// Share: the ticked screens as images behind a link (the dialog never lists the agents' notes and prompts).
+const SHARE_LIMIT = 25 * 1024 * 1024; // the Worker's KV value limit
+const shareImage = (id, scale) => exportNode(id, 'webp', { scale });
+async function buildSnapshot(ids) {
+  await document.fonts.ready;
+  const font = await dataUrl(await (await fetch('/fonts/instrument-sans.woff2')).arrayBuffer(), 'font/woff2');
+  for (const scale of [2, 1]) {
+    const items = [];
+    for (const id of ids) {
+      const b = scene.node(id).bounds();
+      // very tall pages: stay within what the GPU can draw
+      const src = await shareImage(id, Math.min(scale, 8192 / Math.max(b.w, b.h)));
+      items.push({ x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id).node.name ?? '' });
+    }
+    const html = snapshotHtml(docName(), items, { font });
+    if (new Blob([html]).size <= SHARE_LIMIT) return html;
+  }
+  throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');
+}
+$('#share-btn').onclick = () => {
+  const roots = expanded.filter((n) => n.enabled !== false && !['note', 'prompt', 'context'].includes(n.type)).map((n) => n.id);
+  const picked = selection();
+  // a selection of nested layers is listed by itself; otherwise every screen, with the selected ones ticked
+  const ids = picked.some((id) => !roots.includes(id)) ? picked : roots;
+  if (!ids.length) return toast('Nada para compartilhar');
+  const screens = ids.map((id) => { const b = scene.node(id).bounds(); return { id, name: info(id).node.name ?? id, w: b.w, h: b.h }; });
+  openShare({ name: docName(), screens, checked: picked.length ? picked : ids, thumb: (s) => shareImage(s.id, Math.min(1, 320 / s.w, 320 / s.h)), build: buildSnapshot, toast });
 };
 // Right-click anywhere on the canvas: copy/paste, the link for agents, export, and a chat about the selection.
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); selectionMenu(e, true); });
@@ -1732,9 +1770,10 @@ const flushQueue = () => { if (!busy && !sending && !paused && !loadingChat && q
 const setBusy = (n, ev) => {
   busy = Math.max(0, n);
   if (n > 0 && !ev?.parent) sending = false;
-  $('#send').replaceChildren(ic(busy ? 'square' : 'arrow-up', busy ? 12 : 15));
+  $('#send').replaceChildren(ic(busy ? 'square' : 'arrow-up', 16));
   $('#send').title = busy ? 'Parar' : 'Enviar (Enter)';
-  $('#prompt').placeholder = busy ? t('Press Enter to queue · ⌘Enter to steer now') : t('What do you want to change?');
+  $('#prompt').placeholder = busy ? t('Add an instruction…') : t('Ask for a change…');
+  $('#prompt').title = busy ? t('Press Enter to queue · ⌘Enter to steer now') : '';
   flushQueue();
 };
 function renderQueue() {

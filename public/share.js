@@ -1,0 +1,106 @@
+// "Compartilhar": picks the screens, publishes a read-only snapshot and lists the links still alive. Same two-column
+// dialog as the export screen in docs/v2/layout.pen (34 and 60): screens on the left, options on the right.
+import { h, ic } from './ui.js';
+import { getLocale } from './i18n.js';
+
+const api = (method, url, body) => fetch(url, { method, body: body && JSON.stringify(body) }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(await r.text()))));
+
+// screens: [{ id, name, w, h }]; checked: ids ticked at the start; thumb(screen) → image url; build(ids) → the page
+export async function openShare({ name, screens, checked, thumb, build, toast }) {
+  const picked = new Set(checked);
+  const copy = (url) => navigator.clipboard.writeText(url).then(() => toast('Link copiado'), () => toast('Selecione o link e copie'));
+  const close = () => { bg.remove(); removeEventListener('keydown', esc); };
+  const esc = (e) => e.key === 'Escape' && close();
+  const error = h('p', { class: 'st-note st-error', role: 'alert' });
+  const count = h('span', { class: 'share-count' });
+  const summary = h('p', { class: 'share-summary' });
+  let publish = null; // the primary button, while the panel shows it
+
+  const refresh = () => {
+    count.textContent = `${picked.size} de ${screens.length} selecionadas`;
+    summary.textContent = picked.size === 1 ? '1 tela, link válido por 7 dias' : `${picked.size} telas, link válido por 7 dias`;
+    if (publish) publish.disabled = !picked.size;
+  };
+  const boxes = [];
+  const cards = screens.map((s) => {
+    const img = h('img', { alt: '' });
+    const box = h('input', { type: 'checkbox', checked: picked.has(s.id), onchange: () => { picked[box.checked ? 'add' : 'delete'](s.id); card.classList.toggle('off', !box.checked); refresh(); } });
+    boxes.push(box);
+    const card = h('label', { class: `share-card${picked.has(s.id) ? '' : ' off'}` },
+      h('span', { class: 'share-thumb' }, img),
+      h('span', { class: 'share-name' }, box, h('span', { 'data-i18n-ignore': true }, h('b', {}, s.name), h('small', {}, `${Math.round(s.w)} × ${Math.round(s.h)}`))));
+    return { card, img, s };
+  });
+  const all = h('button', { class: 'btn', onclick: () => { for (const b of boxes) if (!b.checked) b.click(); } }, ic('list-checks'), 'Selecionar todas');
+
+  const panel = h('div', { class: 'share-options' });
+  const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && close() },
+    h('div', { class: 'share', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Compartilhar' },
+      h('div', { class: 'share-screens' },
+        h('div', { class: 'share-head' }, h('b', {}, 'Telas'), count, h('span', { style: { flex: 1 } }), screens.length > 1 && all),
+        h('div', { class: 'share-grid' }, cards.map((c) => c.card))),
+      panel));
+  addEventListener('keydown', esc);
+  document.body.append(bg);
+  refresh();
+
+  // runs a button's action once at a time, with its error shown in the panel
+  const action = (props, content, run) => {
+    const b = h('button', { ...props, onclick: async () => {
+      b.disabled = true; error.textContent = '';
+      try { await run(b); } catch (e) { error.textContent = e.message; }
+      b.disabled = false;
+      refresh();
+    } }, ...content);
+    return b;
+  };
+  const title = () => h('div', { class: 'share-title' }, h('h2', {}, 'Compartilhar'), h('button', { class: 'btn icon', title: 'Fechar (Esc)', 'aria-label': 'Fechar (Esc)', onclick: close }, ic('x')));
+  const section = (name, ...children) => h('section', {}, h('h3', {}, name), ...children);
+  const line = (label, value) => h('div', { class: 'share-line' }, h('span', {}, label), h('span', {}, value));
+  const field = (label, input) => h('label', { class: 'st-field' }, h('span', {}, label), h('span', { class: 'st-control' }, input));
+
+  function setup(state) {
+    publish = null;
+    const url = h('input', { type: 'url', placeholder: 'https://pena-share.sua-conta.workers.dev', value: state.url });
+    const token = h('input', { type: 'password', autocomplete: 'off' });
+    panel.replaceChildren(title(),
+      section('Sua Cloudflare',
+        h('p', { class: 'st-note' }, 'Os links ficam na sua conta. Publique o Worker da pasta share uma vez (passos no README) e informe os dados aqui.'),
+        field('Endereço do Worker', url), field('Token', token), error),
+      h('footer', {}, action({ class: 'btn primary share-main' }, ['Salvar'], async () => main(await api('POST', '/api/share/config', { url: url.value, token: token.value })))));
+    url.focus();
+  }
+
+  const row = (link) => h('div', { class: 'share-link' },
+    h('span', { class: 'share-link-text', 'data-i18n-ignore': true },
+      h('a', { href: link.url, target: '_blank', rel: 'noopener' }, link.name || link.url),
+      h('small', {}, new Date(link.expires).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }))),
+    h('button', { class: 'btn icon', title: 'Copiar link', 'aria-label': 'Copiar link', onclick: () => copy(link.url) }, ic('copy')),
+    action({ class: 'btn icon', title: 'Despublicar', 'aria-label': 'Despublicar' }, [ic('trash-2')], async () => main(await api('DELETE', `/api/share?id=${link.id}`))));
+
+  function main(state) {
+    if (!state.configured) return setup(state);
+    error.textContent = '';
+    const label = h('span', {}, 'Publicar e copiar link');
+    publish = action({ class: 'btn primary share-main' }, [ic('link'), label], async () => {
+      label.textContent = 'Publicando…';
+      try {
+        const link = await api('POST', '/api/share', { name, html: await build(screens.filter((s) => picked.has(s.id)).map((s) => s.id)) });
+        main(await api('GET', '/api/share'));
+        copy(link.url);
+      } finally { label.textContent = 'Publicar e copiar link'; }
+    });
+    panel.replaceChildren(title(),
+      section('Link', line('Acesso', 'Quem tiver o link'), line('Edição', 'Somente leitura'), line('Validade', '7 dias')),
+      state.links.length ? section('Links ativos (e quando vencem)', h('div', { class: 'share-links' }, state.links.map(row))) : null,
+      h('button', { class: 'btn share-server', onclick: () => setup(state) }, 'Trocar servidor'),
+      h('footer', {}, error, summary, publish));
+    refresh();
+  }
+
+  try { main(await api('GET', '/api/share')); } catch (e) { error.textContent = e.message; panel.replaceChildren(title(), error); }
+  for (const { img, s } of cards) {
+    if (!bg.isConnected) return;
+    try { img.src = await thumb(s); } catch {} // a layer that can't be drawn keeps an empty card
+  }
+}

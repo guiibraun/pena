@@ -1,0 +1,8 @@
+// Snapshot links: `bunx wrangler deploy`, then `bunx wrangler secret put SHARE_TOKEN` (see "Share links" in the README).
+{
+  "name": "pena-share",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  // no id: wrangler creates the namespace on the first deploy
+  "kv_namespaces": [{ "binding": "SNAPSHOTS" }],
+}

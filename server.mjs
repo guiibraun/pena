@@ -33,6 +33,7 @@ import { createLimiter } from './limiter.mjs';
 import { agyTurn, parseModels, permission, seatbelt, AGY_SERVER } from './agy.mjs';
 import { listSkills, skillContent, addSkill, removeSkill } from './skills.mjs';
 import * as settings from './settings.mjs';
+import * as share from './share.mjs';
 import { importFigma, exportFigma } from './figma.mjs';
 import { readBrowserClipboard, importBrowserSnapshot } from './browser-import.mjs';
 import { ROOT, COMPILED } from './root.mjs';
@@ -317,7 +318,7 @@ const projectRoot = (dir) => {
   return fs.realpathSync(root); // the sandboxes match real paths (/private/var, not /var)
 };
 const SECRETS = ['.env', '.env.*', '*.key', '*.pem', '*.p12'];
-const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.config', '.netrc', '.docker', '.kube', '.pena/mcp.json', '.pena/browser'].map((d) => path.join(os.homedir(), d));
+const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.config', '.netrc', '.docker', '.kube', '.pena/mcp.json', '.pena/share.json', '.pena/browser'].map((d) => path.join(os.homedir(), d));
 // Searching the code needs Bash (Claude Code has no Grep/Glob tools anymore). It only runs inside the OS sandbox
 // (macOS seatbelt): no network, writes only in the project, secrets untouchable. Elsewhere the agent gets no Bash.
 const SANDBOXED_BASH = process.platform === 'darwin';
@@ -1040,11 +1041,11 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' });
         return res.end(svg.includes('currentColor') ? svg : svg.replace('<svg', '<svg fill="currentColor"'));
       }
-      // Skia (CanvasKit) for the canvas renderer.
+      // Skia (CanvasKit) for the canvas renderer: the full build, the only one that also encodes JPEG and WebP (exports).
       if (req.method === 'GET' && /^\/vendor\/canvaskit\.(js|wasm)$/.test(url)) {
         res.setHeader('content-type', url.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
         res.setHeader('cache-control', 'public, max-age=86400');
-        return fs.createReadStream(path.join(ROOT, 'node_modules/canvaskit-wasm/bin', path.basename(url))).pipe(res);
+        return fs.createReadStream(path.join(ROOT, 'node_modules/canvaskit-wasm/bin/full', path.basename(url))).pipe(res);
       }
       // Imported libraries (`imports` in the .pen), relative to the open file; only .pen files.
       if (req.method === 'GET' && url === '/import' && FILE) {
@@ -1196,6 +1197,11 @@ const server = http.createServer(async (req, res) => {
         chats.remove(FILE, id);
         return json(chats.list(FILE));
       }
+      // --- share links (read-only snapshots on the user's own Cloudflare Worker) ---
+      if (url === '/api/share' && req.method === 'GET') return json(share.status());
+      if (url === '/api/share' && req.method === 'POST') { const { html, name } = JSON.parse(await body(req)); return json(await share.publish(html, name)); }
+      if (url === '/api/share' && req.method === 'DELETE') return json(await share.unpublish(q.get('id')));
+      if (url === '/api/share/config' && req.method === 'POST') return json(share.configure(JSON.parse(await body(req))));
       // --- settings (providers, MCP) ---
       if (url === '/api/mcp/health') return json(mcpState);
       if (url === '/api/mcp/reconnect' && req.method === 'POST') return json(await mcpCheck({ reset: true }));

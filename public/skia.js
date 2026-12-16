@@ -6,8 +6,8 @@ let ck;
 export async function initSkia() {
   if (ck) return ck;
   if (!globalThis.CanvasKitInit)
-    await new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), { src: '/vendor/canvaskit.js', onload: ok, onerror: fail })));
-  ck = await globalThis.CanvasKitInit({ locateFile: (f) => `/vendor/${f}` });
+    await new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), { src: '/vendor/canvaskit.js?full', onload: ok, onerror: fail })));
+  ck = await globalThis.CanvasKitInit({ locateFile: (f) => `/vendor/${f}?full` }); // the query keeps the old build out of the browser cache
   fonts.init();
   return ck;
 }

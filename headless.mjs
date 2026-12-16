@@ -36,8 +36,8 @@ async function init(url) {
   globalThis.fetch = (u, o) => realFetch(typeof u === 'string' && u.startsWith('/') ? base + u : u, o); // relative only: nothing else changes
   Object.assign(globalThis, { devicePixelRatio: 1, Image: SvgImage, createImageBitmap });
   const require = createRequire(import.meta.url);
-  const dir = path.dirname(require.resolve('canvaskit-wasm/bin/canvaskit.wasm'));
-  const CanvasKitInit = require('canvaskit-wasm');
+  const dir = path.dirname(require.resolve('canvaskit-wasm/bin/full/canvaskit.wasm'));
+  const CanvasKitInit = require('canvaskit-wasm/full');
   globalThis.CanvasKitInit = () => CanvasKitInit({ locateFile: (f) => path.join(dir, f) });
   const skia = await import('./public/skia.js');
   ck = await skia.initSkia();

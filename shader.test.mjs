@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import CanvasKitInit from 'canvaskit-wasm';
+import CanvasKitInit from 'canvaskit-wasm/full';
 import { initSkia, CK } from './public/skia.js';
 import { Scene, assetsSettled, shaderError } from './public/scene.js';
 import { parseUniforms, controls, program, toSkSL } from './public/shader.js';
@@ -11,7 +11,7 @@ import { execute } from './doc.mjs';
 import os from 'node:os';
 import path from 'node:path';
 
-globalThis.CanvasKitInit = () => CanvasKitInit({ locateFile: () => fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/canvaskit.wasm')) });
+globalThis.CanvasKitInit = () => CanvasKitInit({ locateFile: () => fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/full/canvaskit.wasm')) });
 await initSkia();
 const ck = CK();
 

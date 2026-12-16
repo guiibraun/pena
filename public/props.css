@@ -1,0 +1,110 @@
+/* Inspector (props.js), from docs/v2/layout.pen "Inspetor". Loaded after the editor styles: overrides them.
+   The .pen strokes take no layout space, so hairlines are inset shadows. */
+#props { padding-bottom: 0; border-left: 0; box-shadow: inset 1px 0 0 var(--border); color: var(--secondary-foreground); font-size: 12px; }
+#props textarea::-webkit-resizer { display: none; }
+
+#props .p-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 8px 0 16px; border: 0; box-shadow: inset 0 -1px 0 var(--border); color: var(--foreground); }
+#props .p-head > .ic { color: var(--primary); }
+#props .p-head .names { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#props .p-head .name { font-size: 13px; font-weight: 600; line-height: 16px; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#props .p-head input.name { all: unset; min-width: 0; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--foreground); border-radius: var(--radius-sm); text-overflow: ellipsis; }
+#props .p-head input.name::placeholder { color: var(--muted-foreground); }
+#props .p-head input.name:hover { box-shadow: 0 0 0 2px var(--muted-bg); background: var(--muted-bg); }
+#props .p-head input.name:focus { box-shadow: 0 0 0 2px var(--muted-bg), 0 0 0 3px var(--ring); background: var(--muted-bg); }
+#props .p-head .path { font-size: 12px; line-height: 15px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#props .p-head .btn.icon { width: 32px; height: 32px; flex: none; border-radius: var(--radius-md); color: var(--secondary-foreground); }
+#props .p-head .btn.icon:hover { background: var(--secondary); color: var(--foreground); }
+#props .p-head .btn.icon.on { background: var(--accent-bg); color: var(--accent-foreground); }
+
+#props .sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 0; box-shadow: inset 0 -1px 0 var(--border); }
+#props .sec > .t { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0; font-weight: 600; color: var(--foreground); }
+#props .sec-title { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; height: 24px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+#props .sec-title .ic { color: var(--muted-foreground); transform: rotate(-90deg); }
+#props .sec-add { display: grid; place-items: center; width: 14px; height: 24px; flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; position: relative; }
+#props .sec-add::before { content: ''; position: absolute; inset: 0 -7px; }
+#props .sec-add:hover { color: var(--foreground); }
+#props :is(.sec-title, .sec-add, .mini, .check, .align9 button, a.hint):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+#props .g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+#props .g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#props .stack { display: flex; flex-direction: column; gap: 8px; }
+#props .stop { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 8px; }
+#props .sub { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 15px; }
+#props .hint { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#props .hint.error { color: var(--destructive); }
+#props a.hint { align-self: flex-start; border-radius: var(--radius-sm); text-decoration: none; }
+#props a.hint:hover { color: var(--foreground); }
+
+/* fields: 32px, muted box, short label in sans and value in mono */
+#props .field { display: flex; align-items: center; gap: 8px; height: 32px; min-width: 0; margin: 0; padding: 0 8px; border-radius: var(--radius-md); background: var(--muted-bg); }
+#props .field:focus-within { box-shadow: inset 0 0 0 1px var(--ring); }
+#props .field > .lbl { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 12px; }
+#props .field > .lbl.scrub { cursor: ew-resize; user-select: none; touch-action: none; }
+#props .field input, #props .field select { flex: 1; min-width: 0; width: 100%; color: var(--foreground); font-size: 12px; text-overflow: ellipsis; }
+#props .field input { font-family: var(--font-mono); }
+#props .field input::placeholder { color: var(--muted-foreground); }
+#props .field.readonly input { cursor: default; }
+#props .field.sel { position: relative; }
+#props .field.sel select { font-family: var(--font-sans); }
+#props .field.sel > .ic { color: var(--muted-foreground); pointer-events: none; }
+#props .field.slider input[type=range] { accent-color: var(--primary); }
+#props .field.slider input:not([type=range]) { flex: none; width: 40px; text-align: right; }
+#props .field.acts { justify-content: flex-end; }
+#props .export-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; }
+
+#props .var { display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 20px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--accent-bg); color: var(--accent-foreground); font: 12px/20px var(--font-mono); white-space: nowrap; overflow: hidden; cursor: pointer; display: block; }
+
+/* paint row: swatch, hex, alpha, then the row's buttons */
+#props .field.paint.off > :is(.sw, .hex, .alpha, .val, .var) { opacity: 0.45; }
+#props .field.paint.pick { cursor: pointer; }
+#props .field.paint > .ic { color: var(--muted-foreground); }
+#props .field .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font: 12px var(--font-mono); }
+#props .field.paint > .var + .mini { margin-left: auto; }
+#props .sw { width: 16px; height: 16px; flex: none; position: relative; overflow: hidden; border-radius: var(--radius-sm); box-shadow: none; cursor: pointer; }
+#props .sw input { position: absolute; inset: -4px; width: 30px; height: 30px; opacity: 0; cursor: pointer; }
+#props .field input.hex { text-transform: uppercase; }
+#props .field input.alpha { flex: none; width: 4ch; text-align: right; color: var(--muted-foreground); text-overflow: clip; }
+#props .mini { display: grid; place-items: center; width: 14px; height: 24px; flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+#props .mini:hover { color: var(--foreground); }
+#props .field:not(:hover):not(:focus-within) > .mini.hover { display: none; }
+#props .field.sel > .mini { position: relative; }
+
+/* sizing toggles and other checkboxes */
+#props .check { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 14px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--secondary-foreground); font-size: 12px; line-height: 14px; text-align: left; cursor: pointer; }
+#props .check .ic { color: var(--muted-foreground); }
+#props .check.on .ic { color: var(--primary); }
+#props .check:hover { color: var(--foreground); }
+
+/* segmented control */
+#props .seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--muted-bg); }
+#props .seg .btn { flex: 1; min-width: 0; width: auto; height: 28px; gap: 4px; padding: 0; border-radius: 5px; background: transparent; color: var(--muted-foreground); font-size: 12px; font-weight: 400; }
+#props .seg .btn:hover { color: var(--foreground); }
+#props .seg .btn.on { background: var(--secondary); color: var(--foreground); font-weight: 600; }
+
+#props .btn.solid { min-width: 0; height: 32px; padding: 0 8px; border-radius: var(--radius-md); background: var(--muted-bg); color: var(--foreground); font-size: 12px; }
+#props .btn.solid:hover { background: var(--secondary); }
+
+#props .align9 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; height: 88px; padding: 6px; border-radius: var(--radius-md); background: var(--muted-bg); }
+#props .align9 button { all: unset; display: grid; place-items: center; border-radius: var(--radius-sm); cursor: pointer; }
+#props .align9 button::after { content: ''; width: 3px; height: 3px; border-radius: 50%; background: var(--muted-foreground); }
+#props .align9 button:hover { background: var(--secondary); }
+#props .align9 button.on::after { width: 10px; height: 10px; border-radius: 2px; background: var(--primary); }
+
+#props textarea.note, #props textarea.json { display: block; width: 100%; margin: 0; padding: 10px; border: 0; border-radius: var(--radius-md); background: var(--muted-bg); color: var(--foreground); outline: none; resize: vertical; font: 12px/1.25 var(--font-sans); }
+#props textarea.note { height: 64px; min-height: 64px; }
+#props textarea.json { height: 220px; font: 11px/1.45 var(--font-mono); }
+#props textarea.note::placeholder { color: var(--muted-foreground); }
+#props :is(textarea.note, textarea.json):focus { box-shadow: inset 0 0 0 1px var(--ring); }
+
+#props .glyph { width: 16px; height: 16px; flex: none; background: var(--foreground); }
+
+/* document view (no selection) */
+#props .vars { display: flex; flex-direction: column; gap: 2px; }
+#props .vars .v { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; height: 26px; color: var(--secondary-foreground); font-size: 12px; }
+#props .vars .v .sw { box-shadow: inset 0 0 0 1px var(--border); cursor: default; }
+#props .vars .v .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#props .vars .v .val { max-width: 90px; color: var(--muted-foreground); font: 11px var(--font-mono); }
+
+/* menus opened from the inspector: headings are sentences */
+.menu.props-menu { max-width: 280px; }
+.menu.props-menu .head { text-transform: none; letter-spacing: 0; font-size: 12px; line-height: 1.4; }

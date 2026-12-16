@@ -12,7 +12,8 @@ export const agentsPref = () => ({
 export function agentsButton(btn, onChange = () => {}) {
   const paint = () => {
     const { agents, parallel } = agentsPref();
-    btn.replaceChildren(ic(parallel === 'side-by-side' && agents > 1 ? 'columns-2' : 'layout-grid', 12), `${agents}x`);
+    btn.replaceChildren(ic(parallel === 'side-by-side' && agents > 1 ? 'columns-2' : 'users', 14), agents === 1 ? t('1 agent') : parallel === 'side-by-side' ? `${agents} ${t('variations')}` : `${agents} ${t('agents')}`);
+    btn.classList.toggle('on', agents > 1);
     btn.title = agents === 1 ? 'Um agente' : parallel === 'side-by-side' ? `${agents} variações em paralelo` : `Até ${agents} agentes dividindo a tarefa`;
   };
   btn.onclick = () => {
@@ -42,12 +43,12 @@ export function designButtons(statesBtn, flowsBtn) {
   const paint = () => {
     const { states, flows } = designPref();
     statesBtn.classList.toggle('on', states);
+    statesBtn.replaceChildren(ic(states ? 'check' : 'toggle-right', 14), t('States'));
+    flowsBtn.replaceChildren(ic(flows ? 'check' : 'spline', 14), t('Flows'));
     statesBtn.title = states ? 'Desenhando estados (clique para desligar)' : 'Desenhar estados (ativo, desabilitado, erro…)';
     flowsBtn.classList.toggle('on', flows);
     flowsBtn.title = states ? 'Interligando telas (sempre ligado com estados)' : flows ? 'Interligando telas (clique para desligar)' : 'Interligar telas';
   };
-  statesBtn.replaceChildren(ic('toggle-right', 13));
-  flowsBtn.replaceChildren(ic('workflow', 13));
   statesBtn.onclick = () => (localStorage.setItem('pena.states', designPref().states ? '0' : '1'), paint());
   flowsBtn.onclick = () => { if (!designPref().states) localStorage.setItem('pena.flows', designPref().flows ? '0' : '1'); paint(); };
   paint();

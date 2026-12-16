@@ -82,6 +82,24 @@ Pena has a built-in browser (the compass in the top bar, opening in the right si
 
 It follows [T3 Code](https://github.com/pingdotgg/t3code)'s server browser (MIT): `browser.mjs` runs a headless Chromium through Playwright, agents get the `browser_*` tools (`browser_open`, `browser_snapshot`, `browser_act`, `browser_evaluate`, `browser_wait_for`, `browser_close`) on accessibility snapshots with element refs, and the editor shows the page's live screencast. It uses your installed Chrome, Chromium, Edge or Brave (or `PENA_BROWSER=/path/to/chromium`) with its own profile, never yours; without one it downloads Chrome's headless shell (~110 MB) once to `~/.pena/tools`. Logins made in it stay in `~/.pena/browser`, which agents can't read as a file, but they do browse with those logins. Pages can't reach Pena's own API. No file uploads, downloads or HTTP sign-in prompts yet.
 
+## Share links
+
+**Compartilhar** publishes a read-only snapshot of the screens you tick and copies its link. Each one goes as an image in a
+page with pan and zoom; the `.pen` isn't sent. Links live in your own Cloudflare account, anyone who has one
+can open it, and it is deleted after 7 days (or earlier with **Despublicar**, which can take a minute to reach every region).
+
+Set it up once:
+
+```bash
+cd share
+bunx wrangler login
+bunx wrangler deploy                          # creates the KV namespace and prints the address
+openssl rand -hex 32                          # your token
+bunx wrangler secret put SHARE_TOKEN          # paste it
+```
+
+Then click **Compartilhar** in Pena and enter the address and the token.
+
 ## How it works
 
 ```

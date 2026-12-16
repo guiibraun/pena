@@ -5,7 +5,7 @@ import { brandIcon } from './brands.js';
 import { getLanguagePreference, setLanguagePreference, t } from './i18n.js';
 
 const api = (url, body) => fetch(url, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(await r.text()))));
-const state = (icon, text, kind = '') => h('span', { class: `st-state ${kind}` }, icon && ic(icon, 14), text);
+const state = (icon, text, kind = '', size = 14) => h('span', { class: `st-state ${kind}` }, icon && ic(icon, size), text);
 // Marks that brands.js draws white or near-white follow the text color, or they vanish in the light theme.
 const brand = (id) => {
   const b = brandIcon(id);
@@ -171,18 +171,28 @@ async function providerDetail(id) {
   const verified = probe?.status === 'connected';
   return [
     h('div', { class: 'st-conn' },
-      verified ? state('circle-check', 'Conexão verificada', 'ok') : status(p, probe),
+      verified ? h('span', { class: 'st-state ok', title: `Teste ao vivo ok em ${(probe.ms / 1000).toFixed(1)} s${probe.model ? ` com ${probe.model}` : ''}${probe.reply ? ` — respondeu “${probe.reply}”` : ''}.` }, ic('circle-check', 18), 'Conexão verificada') : status(p, probe),
       h('button', { class: 'btn st-btn outlined', title: 'Testar conexão agora (faz uma chamada mínima ao modelo)', disabled: !!probe?.running, onclick: runProbe }, ic('refresh-cw'), 'Testar conexão')),
-    probe && !probe.running && h('p', { class: `st-note st-probe${verified ? '' : ' st-error'}` },
-      verified
-        ? `Teste ao vivo ok em ${(probe.ms / 1000).toFixed(1)} s${probe.model ? ` com ${probe.model}` : ''}${probe.reply ? ` — respondeu “${probe.reply}”` : ''}.`
-        : `O teste falhou${probe.error ? `: ${probe.error}` : '.'}`),
+    probe && !probe.running && !verified && h('p', { class: 'st-note st-probe st-error' }, `O teste falhou${probe.error ? `: ${probe.error}` : '.'}`),
     section_('Conta', null, h('div', { class: 'st-list' },
       h('div', { class: 'st-item' },
         brand(p.provider),
         h('span', { class: 'st-text' }, h('b', { 'data-i18n-ignore': true }, p.extra || !p.account ? accountName(p) : `${p.name} · ${p.account}`)),
-        h('button', { class: 'btn st-btn', onclick: async () => { await api('/api/settings/login', { provider: id }); } }, ic('log-in'), p.connected ? 'Trocar conta no terminal' : 'Fazer login no terminal')),
-      h('details', { class: 'st-details', open: !p.connected },
+        h('button', { class: 'btn st-btn', onclick: async () => { await api('/api/settings/login', { provider: id }); } }, ic('log-in'), p.connected ? 'Trocar conta no terminal' : 'Fazer login no terminal')))),
+    section_('Modelos disponíveis', 'Os modelos ativados aparecem no seletor do chat.',
+      h('div', { class: 'st-list' }, models.length
+        ? models.map((m) => h('label', { class: 'st-item' },
+          brand(p.provider),
+          h('span', { class: 'st-text' }, h('b', { 'data-i18n-ignore': true }, m.name)),
+          m.defaultEffort && h('span', { class: 'st-effort', title: (m.efforts ?? []).map((e) => t(EFFORT_LABEL[e] ?? e)).join(' · '), 'data-i18n-ignore-attrs': true }, EFFORT_LABEL[m.defaultEffort] ?? m.defaultEffort),
+          h('input', { type: 'checkbox', class: 'st-switch', role: 'switch', checked: !hiddenModels().has(`${id} ${m.id}`), title: 'Mostrar no seletor do chat', onchange: (e) => showModels(id, [m], e.target.checked) })))
+        : h('div', { class: 'st-item empty' }, 'Nenhum modelo — verifique o login.')),
+      models.length > 1 && h('div', { class: 'st-actions' },
+        h('button', { class: 'btn st-btn', onclick: () => showModels(id, models, true) }, ic('check-check'), 'Ativar todos'),
+        h('button', { class: 'btn st-btn', onclick: () => showModels(id, models, false) }, ic('minus'), 'Desativar todos'))),
+    h('button', { class: 'btn st-btn', onclick: () => { detail = null; render(); } }, ic('arrow-left'), 'Voltar para agentes'),
+    // Not in the design: kept below the designed content.
+    h('details', { class: 'st-details', open: !p.connected },
         h('summary', {}, 'Detalhes da conexão', ic('chevron-down', 15)),
         row('Status', p.connected ? 'Logado' : p.detail ?? 'Não logado'),
         row('Método', p.method, true),
@@ -199,19 +209,7 @@ async function providerDetail(id) {
         }[p.provider]),
         h('div', { class: 'st-actions' },
           h('button', { class: 'btn st-btn outlined', onclick: () => { cache.providers = null; render(); } }, ic('rotate-cw'), 'Verificar de novo'),
-          p.extra && h('button', { class: 'btn st-btn danger', onclick: remove }, ic('trash-2'), 'Remover conta'))))),
-    section_('Modelos disponíveis', 'Os modelos ativados aparecem no seletor do chat.',
-      h('div', { class: 'st-list' }, models.length
-        ? models.map((m) => h('label', { class: 'st-item' },
-          brand(p.provider),
-          h('span', { class: 'st-text' }, h('b', { 'data-i18n-ignore': true }, m.name)),
-          m.defaultEffort && h('span', { class: 'st-effort', title: (m.efforts ?? []).map((e) => t(EFFORT_LABEL[e] ?? e)).join(' · '), 'data-i18n-ignore-attrs': true }, EFFORT_LABEL[m.defaultEffort] ?? m.defaultEffort),
-          h('input', { type: 'checkbox', class: 'st-switch', role: 'switch', checked: !hiddenModels().has(`${id} ${m.id}`), title: 'Mostrar no seletor do chat', onchange: (e) => showModels(id, [m], e.target.checked) })))
-        : h('div', { class: 'st-item empty' }, 'Nenhum modelo — verifique o login.')),
-      models.length > 1 && h('div', { class: 'st-actions' },
-        h('button', { class: 'btn st-btn', onclick: () => showModels(id, models, true) }, ic('check-check'), 'Ativar todos'),
-        h('button', { class: 'btn st-btn', onclick: () => showModels(id, models, false) }, ic('minus'), 'Desativar todos'))),
-    h('button', { class: 'btn st-btn', onclick: () => { detail = null; render(); } }, ic('arrow-left'), 'Voltar para agentes'),
+          p.extra && h('button', { class: 'btn st-btn danger', onclick: remove }, ic('trash-2'), 'Remover conta'))),
   ];
 }
 
@@ -235,15 +233,13 @@ async function mcpPage() {
   const editor = h('textarea', { class: 'st-json', spellcheck: false, 'aria-label': 'Servidores MCP (JSON)' });
   editor.value = text;
   const msg = h('p', { class: 'st-note st-error', role: 'alert' });
+  const undo = h('button', { class: 'btn st-btn', hidden: true, onclick: () => { editor.value = text; msg.textContent = ''; undo.hidden = true; } }, 'Desfazer');
+  editor.addEventListener('input', () => { undo.hidden = editor.value === text; });
   const servers = (() => { try { return Object.keys(JSON.parse(text).mcpServers ?? {}); } catch { return []; } })();
 
   return [
     section_('Clientes MCP', 'Permita que outros agentes desenhem no arquivo aberto no Pena.',
-      h('div', { class: 'st-list' }, clients.map((c) => clientRow(c))),
-      h('details', { class: 'st-more' },
-        h('summary', {}, 'Como o Pena se registra'),
-        h('p', { class: 'st-note' }, 'Registra o MCP do Pena nas suas ferramentas, para que elas desenhem no arquivo aberto aqui. Claude Code e Codex são configurados pelos próprios CLIs; os outros recebem um backup antes da primeira edição.'),
-        h('p', { class: 'st-note mono' }, `Comando registrado: ${launch.command.split('/').slice(-3).join('/')} ${launch.args.map((a) => a.split('/').pop()).join(' ')}`))),
+      h('div', { class: 'st-list' }, clients.map((c) => clientRow(c)))),
     section_('Servidores MCP', 'Conecte os agentes do Pena a ferramentas externas.',
       h('div', { class: 'st-list' }, servers.length
         ? servers.map((name) => serverRow(name))
@@ -251,15 +247,21 @@ async function mcpPage() {
       editor,
       msg,
       h('div', { class: 'st-actions save' },
-        h('button', { class: 'btn st-btn', onclick: () => { editor.value = text; msg.textContent = ''; } }, 'Desfazer'),
+        undo,
         h('button', { class: 'btn primary st-btn', onclick: async () => {
           try { JSON.parse(editor.value); await api('/api/settings/agent-mcp', { text: editor.value }); render(); } catch (e) { msg.textContent = e.message; }
         } }, ic('check'), 'Salvar configuração')),
-      h('div', { class: 'st-actions popular' },
-        h('span', { class: 'st-note' }, 'Populares'),
-        ...Object.entries(POPULAR).map(([name, conf]) => h('button', { class: 'btn st-btn', onclick: () => {
-          try { const d = JSON.parse(editor.value); d.mcpServers ??= {}; d.mcpServers[name.toLowerCase().replace(/\s+/g, '-')] = conf; editor.value = JSON.stringify(d, null, 2); } catch (e) { msg.textContent = `JSON inválido: ${e.message}`; }
-        } }, ic('plus', 14), name)))),
+      ),
+    // Not in the design: kept below the designed content.
+    h('div', { class: 'st-actions popular' },
+      h('span', { class: 'st-note' }, 'Populares'),
+      ...Object.entries(POPULAR).map(([name, conf]) => h('button', { class: 'btn st-btn', onclick: () => {
+        try { const d = JSON.parse(editor.value); d.mcpServers ??= {}; d.mcpServers[name.toLowerCase().replace(/\s+/g, '-')] = conf; editor.value = JSON.stringify(d, null, 2); undo.hidden = false; } catch (e) { msg.textContent = `JSON inválido: ${e.message}`; }
+      } }, ic('plus', 14), name))),
+    h('details', { class: 'st-more' },
+      h('summary', {}, 'Como o Pena se registra'),
+      h('p', { class: 'st-note' }, 'Registra o MCP do Pena nas suas ferramentas, para que elas desenhem no arquivo aberto aqui. Claude Code e Codex são configurados pelos próprios CLIs; os outros recebem um backup antes da primeira edição.'),
+      h('p', { class: 'st-note mono' }, `Comando registrado: ${launch.command.split('/').slice(-3).join('/')} ${launch.args.map((a) => a.split('/').pop()).join(' ')}`)),
   ];
 }
 
@@ -274,23 +276,24 @@ function clientRow(c) {
     brand(c.id),
     h('span', { class: 'st-text', title: c.file, 'data-i18n-ignore-attrs': true }, h('b', { 'data-i18n-ignore': true }, c.name)),
     result,
-    !c.present && state(null, 'Não instalado'),
-    c.registered && (c.current ? state('circle-check', 'Configurado', 'ok') : state('triangle-alert', 'Desatualizado', 'warn')),
-    c.registered && !c.current && h('button', { class: 'btn st-btn outlined', title: 'Apontar para este app', onclick: set(true) }, ic('refresh-cw'), 'Atualizar'),
-    c.registered && h('button', { class: 'btn icon', title: 'Testar', 'aria-label': 'Testar', onclick: async (e) => {
+    // the test button is not in the design: it shows on hover/focus, left of the designed controls
+    c.registered && h('button', { class: 'btn icon st-test', title: 'Testar', 'aria-label': 'Testar', onclick: async (e) => {
       const b = e.currentTarget;
       b.disabled = true; result.textContent = 'Testando…';
       const r = await api('/api/settings/integrations/test', { id: c.id }).catch((err) => ({ ok: false, error: err.message }));
       result.textContent = result.title = r.ok ? `✓ ${r.tools.length} ferramentas · ${r.ms} ms` : `✗ ${r.error}`;
       b.disabled = false;
     } }, ic('play')),
+    !c.present && state(null, 'Não instalado'),
+    c.registered && (c.current ? state('circle-check', 'Configurado', 'ok', 15) : state('triangle-alert', 'Desatualizado', 'warn')),
+    c.registered && !c.current && h('button', { class: 'btn st-btn outlined', title: 'Apontar para este app', onclick: set(true) }, ic('refresh-cw'), 'Atualizar'),
     c.registered && h('button', { class: 'btn st-btn', title: 'Remover o Pena deste cliente', disabled: !c.present, onclick: set(false) }, ic('unlink'), 'Remover'),
     !c.registered && c.present && h('button', { class: 'btn st-btn outlined', title: 'Registrar o Pena neste cliente', onclick: set(true) }, ic('plus'), 'Configurar'));
 }
 
 function serverRow(name) {
   const result = h('span', { class: 'st-result' });
-  return h('div', { class: 'st-item' },
+  return h('div', { class: 'st-item server' },
     ic('server', 18),
     h('span', { class: 'st-text' }, h('b', { 'data-i18n-ignore': true }, name)),
     result,
@@ -298,7 +301,7 @@ function serverRow(name) {
       const b = e.currentTarget;
       b.disabled = true; result.replaceChildren(state(null, 'Conectando…'));
       const r = await api('/api/settings/agent-mcp/test', { name }).catch((err) => ({ ok: false, error: err.message }));
-      result.replaceChildren(r.ok ? state('circle-check', 'Conectado', 'ok') : state('circle-alert', r.error, 'bad'));
+      result.replaceChildren(r.ok ? state(null, 'Conectado') : state('circle-alert', r.error, 'bad'));
       result.title = r.ok ? t(`${r.tools.length} ferramentas`) : r.error;
       b.disabled = false;
     } }, ic('play'), 'Testar'));

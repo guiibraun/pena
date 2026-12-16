@@ -285,6 +285,8 @@ export async function pickModel(anchor, onChange) {
       }
     } else if (tab === null) {
       for (const a of groups) for (const m of a.list) if (favs.has(`${a.id} ${m.id}`)) rows.push([a, m]);
+      const order = [...favs]; // in the order they were favorited
+      rows.sort(([a, m], [b, n]) => order.indexOf(`${a.id} ${m.id}`) - order.indexOf(`${b.id} ${n.id}`));
       head('Favoritos');
       out.push(...rows);
     } else {
@@ -339,13 +341,14 @@ export async function pickModel(anchor, onChange) {
   drawList();
   drawEffort();
   document.body.append(panel);
-  // above the button when it fits (the composer), otherwise below; pinned by that edge
+  // above the button when it fits, otherwise below; in the editor it floats over the composer as in the design
   const place = () => {
-    const r = anchor.getBoundingClientRect(), up = r.top > panel.offsetHeight + 14 || r.top > innerHeight - r.bottom;
-    panel.style.left = `${Math.max(8, Math.min(r.left - 9, innerWidth - panel.offsetWidth - 8))}px`;
+    const box = anchor.closest('#composer'), gap = box ? 63 : 6;
+    const r = (box ?? anchor).getBoundingClientRect(), up = r.top > panel.offsetHeight + gap + 8 || r.top > innerHeight - r.bottom;
+    panel.style.left = `${Math.max(8, Math.min(r.left - (box ? 0 : 9), innerWidth - panel.offsetWidth - 8))}px`;
     panel.style.top = up ? '' : `${r.bottom + 6}px`;
-    panel.style.bottom = up ? `${Math.max(8, innerHeight - r.top + 6)}px` : '';
-    panel.style.maxHeight = `${Math.max(160, (up ? r.top : innerHeight - r.bottom) - 14)}px`;
+    panel.style.bottom = up ? `${Math.max(8, innerHeight - r.top + gap)}px` : '';
+    panel.style.maxHeight = `${Math.max(160, (up ? r.top - gap : innerHeight - r.bottom) - 8)}px`;
   };
   place();
   addEventListener('resize', place, { signal: controller.signal });

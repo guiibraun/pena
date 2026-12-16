@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import CanvasKitInit from 'canvaskit-wasm';
+import CanvasKitInit from 'canvaskit-wasm/full';
 import { initSkia, CK } from './public/skia.js';
 import { Scene, LOD_IN, LOD_OUT, useStandIn } from './public/scene.js';
 
-globalThis.CanvasKitInit = () => CanvasKitInit({ locateFile: () => fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/canvaskit.wasm')) });
+globalThis.CanvasKitInit = () => CanvasKitInit({ locateFile: () => fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/full/canvaskit.wasm')) });
 await initSkia();
 const ck = CK();
+// Export › JPEG/WebP: the default CanvasKit build encodes only PNG and returns null for the rest
+{
+  const s = ck.MakeSurface(4, 4), img = s.makeImageSnapshot();
+  for (const f of ['PNG', 'JPEG', 'WEBP']) assert.ok(img.encodeToBytes(ck.ImageFormat[f], 90)?.length, `${f} encodes`);
+  img.delete(); s.delete();
+}
 const doc = { children: [{ id: 'page', type: 'frame', layout: 'none', x: 30, y: 40, width: 400, height: 6000, fill: '#FFFFFF', opacity: 0.8, children: [
   { id: 'block', type: 'rectangle', x: 20, y: 980, width: 300, height: 120, fill: '#FF0000', opacity: 0.5 },
   { id: 'below', type: 'rectangle', x: 20, y: 4000, width: 300, height: 100, fill: '#0000FF' },

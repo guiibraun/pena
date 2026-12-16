@@ -151,7 +151,7 @@ export function createChatLog({ log, strip, todosEl, onRunning = () => {}, onSto
     it.label.textContent = desc ?? t(done ? doneLabel : runLabel);
     it.label.classList.toggle('ellipsis', !done);
     it.el.classList.toggle('error', c.status === 'error');
-    it.mark.replaceChildren(done ? ic('check', 13) : '');
+    it.mark.replaceChildren(done ? ic(c.status === 'error' ? 'x' : 'check', 14) : '');
     // details: the script (execute) or the input, then the output
     const script = typeof c.input?.input === 'string' ? c.input.input : null;
     const input = script ?? (c.input && Object.keys(c.input).length ? JSON.stringify(c.input, null, 2) : null);

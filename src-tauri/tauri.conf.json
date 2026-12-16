@@ -23,8 +23,8 @@
     "resources": {
       "../public/": "public/",
       "../skills/": "skills/",
-      "../node_modules/canvaskit-wasm/bin/canvaskit.js": "node_modules/canvaskit-wasm/bin/canvaskit.js",
-      "../node_modules/canvaskit-wasm/bin/canvaskit.wasm": "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
+      "../node_modules/canvaskit-wasm/bin/full/canvaskit.js": "node_modules/canvaskit-wasm/bin/full/canvaskit.js",
+      "../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm": "node_modules/canvaskit-wasm/bin/full/canvaskit.wasm",
       "../node_modules/playwright-core/package.json": "node_modules/playwright-core/package.json",
       "../node_modules/playwright-core/index.js": "node_modules/playwright-core/index.js",
       "../node_modules/playwright-core/browsers.json": "node_modules/playwright-core/browsers.json",
