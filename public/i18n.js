@@ -918,6 +918,7 @@ const add = (english, portuguese, ...sources) => {
   ['Name of the new theme value', 'Nome do novo valor de tema'],
   ['The name can’t contain “:”', 'O nome não pode ter “:”'],
   ['A variable with that name already exists', 'Já existe uma variável com esse nome'],
+  ['Nothing to present', 'Nada para apresentar'],
 ].forEach(([en, pt, ...aliases]) => add(en, pt, ...aliases));
 
 translations.set('Fill', ['Fill', 'Preenchimento']);

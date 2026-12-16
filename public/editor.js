@@ -13,6 +13,8 @@ import { renderProps } from './props.js';
 import { slashSkills, agentsButton, agentsPref, designButtons, designPref } from './composer.js';
 import { openSettings } from './settings.js';
 import { openShare } from './share.js';
+import { openExport } from './export.js';
+import { openPresentation } from './present.js';
 import { snapshotHtml } from './snapshot.js';
 import { createChatLog, copyBtn, handoffRoute } from './chatlog.js';
 import { createPresence } from './presence.js';
@@ -1531,13 +1533,18 @@ const themeMenu = (at) => {
   menu(at, axes.flatMap(([axis, values]) => [{ head: `${axis} (pré-visualização)`, raw: true }, ...values.map((v) => ({ label: v, raw: true, on: base[axis] === v, run: () => { theme = { ...theme, [axis]: v }; render(); } }))]), { align: 'right' });
 };
 const FORMATS = [['PNG', 'png'], ['JPEG', 'jpeg'], ['WebP', 'webp'], ['SVG', 'svg'], ['PDF', 'pdf'], ['HTML + CSS', 'html-css'], ['Figma (.fig)', 'fig']];
-$('#export-btn').onclick = (e) => {
-  const id = selected ?? expanded[0]?.id;
-  if (!id) return toast('Nada para exportar');
-  // .fig without a selection: the whole document; with several selected: all of them in one file
-  const n = selection().length;
-  const figNote = !selected ? ' — documento inteiro' : n > 1 ? ` — ${n} camadas` : '';
-  menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' ? label + figNote : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
+const screenRoots = () => expanded.filter((n) => n.enabled !== false && !['note', 'prompt', 'context'].includes(n.type)).map((n) => n.id);
+$('#export-btn').onclick = () => {
+  const roots = screenRoots(), picked = selection();
+  const ids = picked.some((id) => !roots.includes(id)) ? picked : roots;
+  if (!ids.length) return toast('Nada para exportar');
+  openExport({
+    screens: ids.map((id) => { const b = scene.node(id).bounds(); return { id, name: info(id).node.name ?? id, w: b.w, h: b.h }; }),
+    selected: picked,
+    name: docName(),
+    exportNode,
+    exportFig: (ids) => exportFig(ids.map((id) => scene.node(id))),
+  });
 };
 // Share: the ticked screens as images behind a link (the dialog never lists the agents' notes and prompts).
 const SHARE_LIMIT = 25 * 1024 * 1024; // the Worker's KV value limit
@@ -1603,17 +1610,11 @@ export async function download(id, format, scale = 2) {
   const a = h('a', { download: name, href: data.startsWith('data:') ? data : URL.createObjectURL(new Blob([data], { type: format === 'svg' ? 'image/svg+xml' : 'text/html' })) });
   a.click();
 }
-$('#preview').onclick = async () => {
-  let id = selected ?? expanded[0]?.id;
-  while (id && info(id)?.parent) id = info(id).parent.id;
-  if (!id) return;
-  const html = await exportNode(id, 'html-css', {});
-  const close = () => bg.remove();
-  const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && close() },
-    h('div', { class: 'modal', style: { width: '92vw', maxHeight: '92vh', height: '92vh' } },
-      h('header', {}, ic('play'), info(id).node.name ?? 'Pré-visualização', h('div', { style: { flex: 1 } }), h('button', { class: 'btn icon', onclick: close }, ic('x'))),
-      h('iframe', { srcdoc: html, style: { flex: 1, border: 0, background: '#fff' } })));
-  document.body.append(bg);
+$('#preview').onclick = () => {
+  const at = (id) => scene.node(id).bounds();
+  const ids = screenRoots().filter((id) => info(id).node.type === 'frame').sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x);
+  if (!ids.length) return toast('Nada para apresentar');
+  openPresentation({ doc, screens: ids.map((id) => ({ id, name: info(id).node.name ?? id })), start: selected, title: docName(), exportNode });
 };
 
 // ---------------------------------------------------------------- export (also used by agents: TakeScreenshot/Export)
