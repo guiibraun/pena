@@ -5,7 +5,7 @@ import { $, h, ic, timeAgo } from './ui.js';
 // rectOf(id): world rect of a node or null; nameOf(id): its name; toScreen(rect); center(wx, wy): pan the canvas there; redraw(): the
 // overlay; ask(text): a prompt for the agent; events: the editor's EventSource
 export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, toast, events }) {
-  let links = [], filter = 'open', only = '', open = null; // open: { link, id }
+  let links = [], filter = 'open', only = '', open = null, editing = null; // open: { link, id }
   const seen = JSON.parse(localStorage.getItem('pena-comments-seen') ?? '{}'); // thread id -> last read time
   const pins = new Map(), pop = h('div', { class: 'cm-pop', hidden: true });
   for (const ev of ['pointerdown', 'keydown', 'wheel', 'contextmenu']) pop.addEventListener(ev, (e) => e.stopPropagation()); // the canvas's own handlers stay out
@@ -13,6 +13,13 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
 
   const post = (link, msg) => fetch('/api/comments', { method: 'POST', body: JSON.stringify({ link, ...msg }) }).then(async (r) => { if (!r.ok) throw new Error(await r.text()); }).catch((e) => toast(e.message));
   const threads = () => links.flatMap((l) => l.comments.filter((c) => !c.parent).map((c) => ({ ...c, link: l, replies: l.comments.filter((r) => r.parent === c.id) })));
+  const pointOf = (t) => {
+    if (!t) return null;
+    if (!t.screen) return { x: t.x, y: t.y };
+    const r = rectOf(t.screen);
+    return r && { x: r.x + t.x, y: r.y + t.y };
+  };
+  const placeName = (t) => (t.screen ? (rectOf(t.screen) ? nameOf(t.screen) : 'Tela removida') : 'Canvas');
   const last = (t) => Math.max(...[t, ...t.replies].filter((m) => !m.owner).map((m) => m.at), 0);
   const unread = (t) => !t.resolved && last(t) > (seen[t.id] ?? 0);
   const who = (m) => (m.owner && m.author === 'Autor' ? 'Você' : m.author);
@@ -41,7 +48,7 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
     $('#cm-list').replaceChildren(...shown.map((t) => h('button', { class: `cm-item${open?.id === t.id ? ' on' : ''}`, onclick: () => show(t, true) },
       h('span', { class: 'cm-line' }, unread(t) && h('i', { class: 'cm-dot' }), avatar(t), h('b', { 'data-i18n-ignore': true }, who(t)), h('small', {}, timeAgo(t.at))),
       h('span', { class: 'cm-text', 'data-i18n-ignore': true }, t.text),
-      h('span', { class: 'cm-line' }, h('small', { class: 'cm-tag', 'data-i18n-ignore': true }, rectOf(t.screen) ? nameOf(t.screen) : 'Tela removida'),
+      h('span', { class: 'cm-line' }, h('small', { class: 'cm-tag', 'data-i18n-ignore': true }, placeName(t)),
         t.replies.length > 0 && h('small', {}, t.replies.length === 1 ? '1 resposta' : `${t.replies.length} respostas`)))));
     if (!shown.length) $('#cm-list').append(h('div', { class: 'cm-empty' }, links.length
       ? h('p', {}, filter === 'open' ? 'Nenhum comentário aberto.' : 'Nada resolvido ainda.')
@@ -51,15 +58,33 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
   }
 
   function thread(t) {
-    const msg = (m) => h('div', { class: 'cm-msg' }, avatar(m), h('div', {},
-      h('div', { class: 'cm-line' }, h('b', { 'data-i18n-ignore': true }, who(m)), h('small', {}, `${m.owner ? '' : 'pelo link · '}${timeAgo(m.at)}`)),
-      h('p', { 'data-i18n-ignore': true }, m.text)));
-    const keep = pop.querySelector('textarea')?.value; // a live update must not eat what is being typed
+    const msg = (m) => {
+      const isEdit = editing === m.id;
+      const acts = !isEdit && h('span', { class: 'cm-msg-act' },
+        m.owner && h('button', { class: 'btn icon sm', title: 'Editar', onclick: () => { editing = m.id; thread(t); pop.querySelector('.cm-edit textarea')?.focus(); } }, ic('pencil', 13)),
+        m.parent && h('button', { class: 'btn icon sm', title: 'Excluir resposta', onclick: () => confirm('Excluir esta resposta?') && post(t.link.id, { type: 'delete', id: m.id }) }, ic('trash-2', 13)));
+      let body;
+      if (isEdit) {
+        const ta = h('textarea', { rows: 2, maxlength: 4000, value: m.text });
+        const save = () => { const v = ta.value.trim(); if (v && v !== m.text) post(t.link.id, { type: 'edit', id: m.id, text: v }); editing = null; thread(t); };
+        const cancel = () => { editing = null; thread(t); };
+        ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); cancel(); } };
+        body = h('div', { class: 'cm-edit' }, ta, h('div', { class: 'cm-edit-act' },
+          h('button', { class: 'btn sm', onclick: cancel }, 'Cancelar'),
+          h('button', { class: 'btn primary sm', onclick: save }, 'Salvar')));
+      } else {
+        body = h('p', { 'data-i18n-ignore': true }, m.text);
+      }
+      return h('div', { class: 'cm-msg' }, avatar(m), h('div', {},
+        h('div', { class: 'cm-line' }, h('b', { 'data-i18n-ignore': true }, who(m)), h('small', {}, `${m.owner ? '' : 'pelo link · '}${timeAgo(m.at)}${m.edited ? ' · editado' : ''}`), acts),
+        body));
+    };
+    const keep = pop.querySelector('.cm-reply textarea')?.value; // a live update must not eat what is being typed
     const text = h('textarea', { rows: 1, placeholder: 'Responder…', maxlength: 4000 });
     const reply = () => { if (text.value.trim()) post(t.link.id, { type: 'add', parent: t.id, text: text.value.trim() }); text.value = ''; };
     text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reply(); } if (e.key === 'Escape') close(); };
     pop.replaceChildren(...[
-      h('div', { class: 'cm-head' }, h('b', { 'data-i18n-ignore': true }, nameOf(t.screen)),
+      h('div', { class: 'cm-head' }, h('b', { 'data-i18n-ignore': true }, placeName(t)),
         h('button', { class: 'btn icon', title: 'Enviar ao agente', onclick: () => toAgent(t) }, ic('sparkles')),
         h('button', { class: 'btn icon', title: t.resolved ? 'Reabrir' : 'Resolver', onclick: () => post(t.link.id, { type: 'resolve', id: t.id, resolved: !t.resolved }) }, ic(t.resolved ? 'rotate-ccw' : 'circle-check')),
         h('button', { class: 'btn icon', title: 'Excluir comentário', onclick: () => confirm('Excluir este comentário e as respostas? Quem tem o link também deixa de ver.') && post(t.link.id, { type: 'delete', id: t.id }) }, ic('trash-2')),
@@ -74,17 +99,21 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
   }
   function show(t, pan) {
     open = { link: t.link.id, id: t.id };
-    const r = rectOf(t.screen);
-    if (pan && r) center(r.x + t.x, r.y + t.y);
+    editing = null;
+    const p = pointOf(t);
+    if (pan && p) center(p.x, p.y);
     render();
-    pop.querySelector('textarea')?.focus();
+    pop.querySelector('.cm-reply textarea')?.focus();
   }
-  function close() { open = null; pop.hidden = true; pop.replaceChildren(); redraw(); }
+  function close() { open = null; editing = null; pop.hidden = true; pop.replaceChildren(); redraw(); }
 
   // the agent fixes the design, then answers and resolves through the reply_comment tool
   function toAgent(t) {
     const quote = (m) => `${who(m)}${m.owner ? '' : ' (pelo link)'}: "${m.text}"`;
-    ask(`Ajuste o design conforme este comentário deixado no link compartilhado, na tela "${nameOf(t.screen)}" (pena://node/${encodeURIComponent(t.screen)}), no ponto x=${Math.round(t.x)}, y=${Math.round(t.y)} da tela:\n` +
+    const whereText = t.screen
+      ? `na tela "${nameOf(t.screen)}" (pena://node/${encodeURIComponent(t.screen)}), no ponto x=${Math.round(t.x)}, y=${Math.round(t.y)} da tela`
+      : `no canvas, no ponto x=${Math.round(t.x)}, y=${Math.round(t.y)}`;
+    ask(`Ajuste o design conforme este comentário deixado no link compartilhado, ${whereText}:\n` +
       [t, ...t.replies].map(quote).join('\n') +
       `\n\nDepois responda e resolva com reply_comment({ link: "${t.link.id}", comment: "${t.id}", text: "<o que você mudou>", resolve: true }).`);
   }
@@ -92,9 +121,9 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
   // where the popover sits: right of its pin, inside the window
   function place() {
     if (!open || pop.hidden) return;
-    const t = threads().find((k) => k.id === open.id), r = t && rectOf(t.screen);
-    if (!r) return Object.assign(pop.style, { left: `${innerWidth / 2 - 160}px`, top: '120px' });
-    const s = toScreen({ x: r.x + t.x, y: r.y + t.y, w: 0, h: 0 });
+    const t = threads().find((k) => k.id === open.id), p = pointOf(t);
+    if (!p) return Object.assign(pop.style, { left: `${innerWidth / 2 - 160}px`, top: '120px' });
+    const s = toScreen({ x: p.x, y: p.y, w: 0, h: 0 });
     pop.style.left = `${Math.min(innerWidth - pop.offsetWidth - 16, s.left + 28)}px`;
     pop.style.top = `${Math.max(64, Math.min(innerHeight - pop.offsetHeight - 16, s.top - pop.offsetHeight / 2))}px`;
   }
@@ -115,8 +144,8 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
       place();
       const out = [], keep = new Set();
       for (const t of threads()) {
-        const r = rectOf(t.screen);
-        if (!r || (t.resolved && filter !== 'done') || (only && t.link.id !== only)) continue;
+        const pt = pointOf(t);
+        if (!pt || (t.resolved && filter !== 'done') || (only && t.link.id !== only)) continue;
         keep.add(t.id);
         let p = pins.get(t.id);
         if (!p) pins.set(t.id, p = h('button', { class: 'cm-pin', onpointerdown: (e) => { e.stopPropagation(); show(threads().find((k) => k.id === t.id)); } }));
@@ -124,7 +153,7 @@ export function createComments({ rectOf, nameOf, toScreen, center, redraw, ask, 
         p.style.background = t.owner || t.resolved || open?.id === t.id ? '' : `hsl(${hue(t.author)} 55% 52%)`;
         p.textContent = initials(t.author);
         p.title = `${who(t)}: ${t.text}`;
-        const s = toScreen({ x: r.x + t.x, y: r.y + t.y, w: 0, h: 0 });
+        const s = toScreen({ x: pt.x, y: pt.y, w: 0, h: 0 });
         p.style.transform = `translate(${s.left}px, ${s.top}px) translateY(-100%)`;
         out.push(p);
       }

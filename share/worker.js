@@ -20,7 +20,11 @@ export class Comments {
   constructor(ctx) {
     this.ctx = ctx;
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS c (id TEXT PRIMARY KEY, parent TEXT, screen TEXT, x REAL, y REAL,
-      author TEXT NOT NULL, owner INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0)`);
+      author TEXT NOT NULL, owner INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0,
+      uid TEXT, edited INTEGER)`);
+    for (const col of ['uid TEXT', 'edited INTEGER']) {
+      try { ctx.storage.sql.exec(`ALTER TABLE c ADD COLUMN ${col}`); } catch {}
+    }
   }
 
   async fetch(req) {
@@ -31,14 +35,24 @@ export class Comments {
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, req.headers.get('x-pena-owner') === '1' ? ['owner'] : []);
-    server.send(JSON.stringify({ type: 'all', comments: this.all() }));
+    this.sendAll(server);
     this.presence();
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  all() { return this.ctx.storage.sql.exec('SELECT * FROM c ORDER BY at').toArray(); }
-  one(id) { return this.ctx.storage.sql.exec('SELECT * FROM c WHERE id = ?', id).toArray()[0]; }
+  all() { return this.ctx.storage.sql.exec('SELECT id, parent, screen, x, y, author, owner, text, at, resolved, uid, edited FROM c ORDER BY at').toArray(); }
+  one(id) { return this.ctx.storage.sql.exec('SELECT id, parent, screen, x, y, author, owner, text, at, resolved, uid, edited FROM c WHERE id = ?', id).toArray()[0]; }
   send(msg) { const s = JSON.stringify(msg); for (const ws of this.ctx.getWebSockets()) try { ws.send(s); } catch {} }
+  // uid stays on the server; each viewer only hears which messages are theirs (`mine: 1`)
+  sendAll(target) {
+    const rows = this.all();
+    const list = target ? [target] : this.ctx.getWebSockets();
+    for (const ws of list) {
+      const uid = this.ctx.getTags(ws).includes('owner') ? null : (ws.deserializeAttachment()?.uid ?? null);
+      const comments = rows.map(({ uid: u, ...c }) => (uid && u === uid ? { ...c, mine: 1 } : c));
+      try { ws.send(JSON.stringify({ type: 'all', comments })); } catch {}
+    }
+  }
   // who is looking at the link right now (the app itself does not count)
   presence(leaving) {
     const names = this.ctx.getWebSockets().filter((ws) => ws !== leaving && !this.ctx.getTags(ws).includes('owner')).map((ws) => ws.deserializeAttachment()?.name ?? '');
@@ -51,7 +65,10 @@ export class Comments {
     const owner = this.ctx.getTags(ws).includes('owner');
     const sql = this.ctx.storage.sql;
     if (m.type === 'hello') {
-      ws.serializeAttachment({ name: str(m.name, 60) ?? '' });
+      const prev = ws.deserializeAttachment() ?? {};
+      const uid = str(m.uid, 64) ?? prev.uid ?? '';
+      ws.serializeAttachment({ name: str(m.name, 60) ?? '', uid });
+      this.sendAll(ws);
       return this.presence();
     }
     if (m.type === 'add') {
@@ -61,17 +78,35 @@ export class Comments {
       const parent = m.parent ? this.one(String(m.parent)) : null;
       if (m.parent && (!parent || parent.parent)) return; // replies go to a thread that exists, one level deep
       const screen = parent ? null : str(m.screen, 64), x = Number(m.x), y = Number(m.y);
-      if (!parent && (!screen || !Number.isFinite(x) || !Number.isFinite(y))) return;
-      const c = { id: crypto.randomUUID(), parent: parent?.id ?? null, screen, x: parent ? null : x, y: parent ? null : y, author, owner: owner ? 1 : 0, text, at: Date.now(), resolved: 0 };
-      sql.exec('INSERT INTO c VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ...Object.values(c));
+      if (!parent && (!Number.isFinite(x) || !Number.isFinite(y))) return;
+      const uid = owner ? null : (ws.deserializeAttachment()?.uid || str(m.uid, 64) || null);
+      const c = { id: crypto.randomUUID(), parent: parent?.id ?? null, screen, x: parent ? null : x, y: parent ? null : y, author, owner: owner ? 1 : 0, text, at: Date.now(), resolved: 0, uid, edited: null };
+      sql.exec('INSERT INTO c (id, parent, screen, x, y, author, owner, text, at, resolved, uid, edited) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', ...Object.values(c));
       if (parent?.resolved) sql.exec('UPDATE c SET resolved = 0 WHERE id = ?', parent.id); // a reply reopens the thread
-      return this.send({ type: 'all', comments: this.all() });
+      return this.sendAll();
+    }
+    if (m.type === 'edit') {
+      const row = this.one(String(m.id ?? '')), text = str(m.text, 4000);
+      if (!row || !text) return;
+      const myUid = ws.deserializeAttachment()?.uid;
+      const can = owner ? Boolean(row.owner) : Boolean(!row.owner && row.uid && myUid && row.uid === myUid);
+      if (!can) return;
+      sql.exec('UPDATE c SET text = ?, edited = ? WHERE id = ?', text, Date.now(), row.id);
+      return this.sendAll();
+    }
+    if (m.type === 'delete') {
+      const row = this.one(String(m.id ?? ''));
+      if (!row) return;
+      const myUid = ws.deserializeAttachment()?.uid;
+      const can = owner || Boolean(!row.owner && row.uid && myUid && row.uid === myUid);
+      if (!can) return;
+      sql.exec('DELETE FROM c WHERE id = ? OR parent = ?', row.id, row.id);
+      return this.sendAll();
     }
     if (!owner) return;
     if (m.type === 'resolve') sql.exec('UPDATE c SET resolved = ? WHERE id = ? AND parent IS NULL', m.resolved ? 1 : 0, String(m.id));
-    else if (m.type === 'delete') sql.exec('DELETE FROM c WHERE id = ? OR parent = ?', String(m.id), String(m.id));
     else return;
-    this.send({ type: 'all', comments: this.all() });
+    this.sendAll();
   }
 
   webSocketClose(ws) { this.presence(ws); }

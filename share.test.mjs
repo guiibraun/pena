@@ -55,30 +55,59 @@ const env = {
 // The comments object itself: who may do what, and what everyone connected hears
 {
   const ctx = fakeCtx(), room = new Comments(ctx);
-  const viewer = socket(), app = socket(['owner']);
-  ctx.acceptWebSocket(viewer, []); ctx.acceptWebSocket(app, ['owner']);
+  const viewer = socket(), other = socket(), app = socket(['owner']);
+  ctx.acceptWebSocket(viewer, []); ctx.acceptWebSocket(other, []); ctx.acceptWebSocket(app, ['owner']);
   const say = (ws, m) => room.webSocketMessage(ws, JSON.stringify(m));
+  say(viewer, { type: 'hello', name: 'Marina', uid: 'u-marina' });
+  say(other, { type: 'hello', name: 'João', uid: 'u-joao' });
   say(viewer, { type: 'add', author: '', text: 'oi', screen: 's1', x: 1, y: 2 });
   assert.equal(viewer.got.at(-1).type, 'error', 'a name is required');
   say(viewer, { type: 'add', author: 'Marina', text: 'Sobe o botão', screen: 's1', x: 10, y: 20 });
   const [c] = app.got.at(-1).comments;
   assert.deepEqual([c.author, c.owner, c.screen, c.x, c.y, c.parent], ['Marina', 0, 's1', 10, 20, null]);
-  say(viewer, { type: 'add', author: 'Marina', text: 'sem tela' });
-  assert.equal(room.all().length, 1, 'a new thread needs a point on a screen');
+  assert.equal(c.uid, undefined, 'uid is never broadcast');
+  assert.equal(viewer.got.at(-1).comments[0].mine, 1, 'viewer sees own comment as mine');
+  assert.equal(other.got.at(-1).comments[0].mine, undefined, 'other viewer does not see it as mine');
+
+  say(viewer, { type: 'add', author: 'Marina', text: 'sem ponto' });
+  assert.equal(room.all().length, 1, 'a new thread needs finite coordinates');
+
+  // canvas comment (outside any artboard: screen is null)
+  say(viewer, { type: 'add', author: 'Marina', text: 'Nota fora da tela', screen: null, x: 420, y: -30 });
+  const canvasC = room.all()[1];
+  assert.deepEqual([canvasC.screen, canvasC.x, canvasC.y], [null, 420, -30], 'canvas comments store null screen and world coords');
+
+  // viewer can edit and delete their own comment, not someone else's
+  say(other, { type: 'edit', id: canvasC.id, text: 'hacked' });
+  say(other, { type: 'delete', id: canvasC.id });
+  assert.equal(room.one(canvasC.id).text, 'Nota fora da tela', 'another viewer cannot edit or delete');
+  say(viewer, { type: 'edit', id: canvasC.id, text: 'Nota editada' });
+  assert.equal(room.one(canvasC.id).text, 'Nota editada');
+  assert.ok(room.one(canvasC.id).edited > 0, 'edited timestamp is recorded');
+  say(viewer, { type: 'delete', id: canvasC.id });
+  assert.equal(room.all().length, 1, 'viewer can delete their own thread');
+
   say(app, { type: 'add', parent: c.id, text: 'Feito' });
   const reply = room.all()[1];
   assert.deepEqual([reply.author, reply.owner, reply.parent], ['Autor', 1, c.id]);
+  say(viewer, { type: 'edit', id: reply.id, text: 'nope' });
+  say(viewer, { type: 'delete', id: reply.id });
+  assert.equal(room.one(reply.id).text, 'Feito', 'viewer cannot edit or delete owner reply');
+  say(app, { type: 'edit', id: reply.id, text: 'Feito e ajustado' });
+  assert.equal(room.one(reply.id).text, 'Feito e ajustado', 'owner can edit own reply');
+  say(app, { type: 'edit', id: c.id, text: 'alterando visitante' });
+  assert.equal(room.one(c.id).text, 'Sobe o botão', 'owner cannot rewrite a viewer message');
+
   say(viewer, { type: 'add', parent: reply.id, author: 'M', text: 'x' });
   assert.equal(room.all().length, 2, 'replies are one level deep');
   say(viewer, { type: 'resolve', id: c.id, resolved: true });
-  say(viewer, { type: 'delete', id: c.id });
-  assert.equal(room.one(c.id).resolved, 0, 'viewers cannot resolve or delete');
+  assert.equal(room.one(c.id).resolved, 0, 'viewers cannot resolve');
   say(app, { type: 'resolve', id: c.id, resolved: true });
   assert.equal(room.one(c.id).resolved, 1);
   say(viewer, { type: 'add', parent: c.id, author: 'Marina', text: 'Ainda não' });
   assert.equal(room.one(c.id).resolved, 0, 'a new reply reopens the thread');
-  say(viewer, { type: 'hello', name: 'Marina' });
-  assert.deepEqual(app.got.at(-1), { type: 'viewers', names: ['Marina'] }, 'presence lists viewers, not the app');
+  say(viewer, { type: 'hello', name: 'Marina', uid: 'u-marina' });
+  assert.deepEqual(app.got.at(-1), { type: 'viewers', names: ['Marina', 'João'] }, 'presence lists viewers, not the app');
   say(app, { type: 'delete', id: c.id });
   assert.equal(room.all().length, 0, 'deleting a thread takes its replies');
 }
@@ -93,11 +122,11 @@ try {
   share.configure({ url: `${url}/`, token: 'secret' });
   assert.ok(!JSON.stringify(share.status()).includes('secret'), 'the token never goes back to the page');
   const html = snapshotHtml('A <b> "t"', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:image/webp;base64,AA==', name: '"><script>x</script>' }]);
-  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('(100,50,null)') && !html.includes('id="pop"'), html);
+  assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('(100,50,null,-10,5)') && html.includes('id="loader"') && !html.includes('id="pop"'), html);
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); // the serialized viewer must parse
   const withComments = snapshotHtml('t', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:,', name: '</script><b>' }], { comments: true });
   const script = withComments.match(/<script>([\s\S]*)<\/script>/)[1];
-  assert.ok(withComments.includes('id="pop"') && !script.includes('</script><b>') && script.includes('"x":0,"y":0'), 'comment data cannot close the script');
+  assert.ok(withComments.includes('id="pop"') && !withComments.includes('💬') && !withComments.includes('✚') && !script.includes('</script><b>') && script.includes('"x":0,"y":0'), 'comment data cannot close the script and uses SVG icons');
   new Function(script);
 
   const link = await share.publish(html, 'Tela');
