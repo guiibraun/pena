@@ -92,7 +92,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
       } finally { label.textContent = 'Conectar automaticamente'; }
     });
     apiToken.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); });
-    panel.replaceChildren(title(),
+    panel.replaceChildren(...[title(),
       section('Conectar Cloudflare',
         h('p', { class: 'st-note' }, 'Os links ficam na sua conta gratuita da Cloudflare. O Pena cria e publica tudo automaticamente.'),
         h('a', { class: 'btn share-cf-btn', href: CF_TOKEN_URL, target: '_blank', rel: 'noopener' }, ic('external-link'), '1. Gerar token na Cloudflare'),
@@ -102,28 +102,35 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
         accountWrap,
         error),
       h('button', { class: 'btn share-server', onclick: () => manualSetup(state) }, 'Já tenho um Worker (manual)'),
-      h('footer', {}, go));
+      state.configured ? h('button', { class: 'btn share-server', onclick: () => main(state) }, '← Voltar') : null,
+      h('footer', {}, go)].filter(Boolean));
     apiToken.focus();
   }
 
   function manualSetup(state) {
     publish = null;
     error.textContent = '';
-    const url = h('input', { type: 'url', placeholder: 'https://pena-share.sua-conta.workers.dev', value: state.url });
+    const label = h('input', { type: 'text', placeholder: 'Ex.: Trabalho (opcional)' });
+    const url = h('input', { type: 'url', placeholder: 'https://pena-share.sua-conta.workers.dev' });
     const token = h('input', { type: 'password', autocomplete: 'off' });
-    panel.replaceChildren(title(),
+    panel.replaceChildren(...[title(),
       section('Configuração manual',
         h('p', { class: 'st-note' }, 'Informe o endereço e o token de um Worker já publicado.'),
-        field('Endereço do Worker', url), field('Token', token), error),
+        field('Nome', label), field('Endereço do Worker', url), field('Token', token), error),
       h('button', { class: 'btn share-server', onclick: () => setup(state) }, '← Configurar automaticamente'),
-      h('footer', {}, action({ class: 'btn primary share-main' }, ['Salvar'], async () => main(await api('POST', '/api/share/config', { url: url.value, token: token.value })))));
+      state.configured ? h('button', { class: 'btn share-server', onclick: () => main(state) }, '← Voltar') : null,
+      h('footer', {}, action({ class: 'btn primary share-main' }, ['Salvar'], async () => main(await api('POST', '/api/share/config', { name: label.value, url: url.value, token: token.value }))))].filter(Boolean));
     url.focus();
   }
 
-  const row = (link) => h('div', { class: 'share-link' },
+  const serverName = (state, link) => {
+    const origin = link.server || (() => { try { return new URL(link.url).origin; } catch { return ''; } })();
+    return state.servers?.find((s) => s.url === origin)?.name ?? '';
+  };
+  const row = (state) => (link) => h('div', { class: 'share-link' },
     h('span', { class: 'share-link-text', 'data-i18n-ignore': true },
       h('a', { href: link.url, target: '_blank', rel: 'noopener' }, link.name || link.url),
-      h('small', {}, [link.at && new Date(link.at).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }), link.comments === false && 'sem comentários'].filter(Boolean).join(' · '))),
+      h('small', {}, [state.servers?.length > 1 && serverName(state, link), link.at && new Date(link.at).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }), link.comments === false && 'sem comentários'].filter(Boolean).join(' · '))),
     link.mine && link.comments !== false && onComments && h('button', { class: 'btn icon', title: 'Ver comentários', 'aria-label': 'Ver comentários', onclick: () => { close(); onComments(); } }, ic('message-circle')),
     h('button', { class: 'btn icon', title: 'Copiar link', 'aria-label': 'Copiar link', onclick: () => copy(link.url) }, ic('copy')),
     action({ class: 'btn icon', title: 'Despublicar', 'aria-label': 'Despublicar' }, [ic('trash-2')], async () => main(await api('DELETE', `/api/share?id=${link.id}`))));
@@ -189,11 +196,24 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
     const choice = (id, text, note) => h('label', { class: `share-choice${replace === id ? ' on' : ''}` },
       h('input', { type: 'radio', name: 'share-target', checked: replace === id, onchange: () => { replace = id; main(state); } }),
       h('span', {}, h('b', {}, text), h('small', {}, note)));
+    const servers = state.servers ?? [];
+    const srvSelect = h('select', {
+      class: 'share-srv-select',
+      'aria-label': 'Servidor',
+      onchange: async () => { try { main(await api('POST', '/api/share/server', { url: srvSelect.value })); } catch (e) { error.textContent = e.message; } },
+    }, ...servers.map((s) => h('option', { value: s.url, selected: s.url === state.active, 'data-i18n-ignore': true }, s.name)));
+    const srvBar = h('div', { class: 'share-srv-row' },
+      srvSelect,
+      h('button', { class: 'btn icon', title: 'Adicionar ou atualizar servidor', 'aria-label': 'Adicionar ou atualizar servidor', onclick: () => setup(state) }, ic('plus')),
+      servers.length > 1 && action({ class: 'btn icon', title: 'Remover servidor', 'aria-label': 'Remover servidor' }, [ic('trash-2')], async () => {
+        if (!confirm('Remover este servidor da lista? Os links continuam no ar na Cloudflare.')) return;
+        main(await api('DELETE', `/api/share/server?url=${encodeURIComponent(state.active)}`));
+      }));
     panel.replaceChildren(...[title(),
+      section('Servidor', srvBar),
       section('Link', line('Acesso', 'Quem tiver o link'),
-        state.commentsReady ? line('Comentários', toggle) : h('p', { class: 'st-note share-hint' }, 'Para receber comentários, atualize o Worker em “Trocar servidor” → Conectar automaticamente.')),
-      state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row))) : null,
-      h('button', { class: 'btn share-server', onclick: () => setup(state) }, 'Trocar servidor'),
+        state.commentsReady ? line('Comentários', toggle) : h('p', { class: 'st-note share-hint' }, 'Para receber comentários, clique em + ao lado do servidor → Conectar automaticamente.')),
+      state.links.length ? section('Links ativos', h('div', { class: 'share-links' }, state.links.map(row(state)))) : null,
       h('footer', {},
         mine.length ? h('div', { class: 'share-choices' },
           mine.slice(0, 3).map((l) => choice(l.id, `Atualizar “${l.name || 'link'}”`, 'Mesmo endereço. Os comentários continuam presos às telas.')),

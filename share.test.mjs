@@ -225,6 +225,43 @@ try {
     await share.provision({ apiToken: 'cf-api-tok', accountId: 'acc2' }, cfApi);
     assert.equal(cfState.namespaces.length, 1);
     assert.equal(cfState.uploaded.metadata.migrations, undefined, 'a Worker that has the class is not migrated again');
+    assert.equal(share.status().servers.find((s) => s.url === 'https://pena-share.demo.workers.dev').name, 'Work');
+
+    // Multiple servers: add a second local Worker, switch, publish on each, unpublish across servers, remove
+    const kv2 = new Map();
+    const env2 = {
+      SHARE_TOKEN: 'secret2',
+      SNAPSHOTS: {
+        get: async (k) => kv2.get(k) ?? null,
+        put: async (k, v) => kv2.set(k, await new Response(v).text()),
+        delete: async (k) => kv2.delete(k),
+      },
+      COMMENTS: { idFromName: (n) => n, get: () => ({ fetch: () => new Response('ok') }) },
+    };
+    const server2 = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => worker.fetch(req, env2) });
+    const url2 = `http://127.0.0.1:${server2.port}`;
+    try {
+      env.SHARE_TOKEN = 'secret';
+      share.configure({ url, token: 'secret', name: 'Pessoal' });
+      const st2 = share.configure({ url: url2, token: 'secret2', name: 'Cliente' });
+      assert.ok(st2.servers.some((s) => s.url === url && s.name === 'Pessoal'));
+      assert.ok(st2.servers.some((s) => s.url === url2 && s.name === 'Cliente'));
+      assert.equal(st2.active, url2);
+
+      const l2 = await share.publish('<p>srv2</p>', 'Tela B');
+      assert.equal(l2.server, url2);
+      share.selectServer(url);
+      const l1 = await share.publish('<p>srv1</p>', 'Tela A');
+      assert.equal(l1.server, url);
+
+      // unpublish a link from server2 while server1 is active
+      await share.unpublish(l2.id);
+      assert.equal(kv2.size, 0, 'unpublish hits the link server, not just the active one');
+      await share.unpublish(l1.id);
+
+      const afterRm = share.removeServer(url2);
+      assert.ok(!afterRm.servers.some((s) => s.url === url2));
+    } finally { server2.stop(true); }
   } finally { cfServer.stop(true); }
 } finally { server.stop(true); }
 console.log('share ok');

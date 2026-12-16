@@ -1199,9 +1199,11 @@ const server = http.createServer(async (req, res) => {
       }
       // --- share links (read-only snapshots on the user's own Cloudflare Worker) ---
       if (url === '/api/share' && req.method === 'GET') return json({ ...share.status(), file: FILE });
-      if (url === '/api/share' && req.method === 'POST') { const { html, name, replace, comments } = JSON.parse(await body(req)); return json(await share.publish(html, name, { replace, comments, file: FILE })); }
+      if (url === '/api/share' && req.method === 'POST') { const { html, name, replace, comments, server } = JSON.parse(await body(req)); return json(await share.publish(html, name, { replace, comments, server, file: FILE })); }
       if (url === '/api/share' && req.method === 'DELETE') return json({ ...await share.unpublish(q.get('id')), file: FILE });
       if (url === '/api/share/config' && req.method === 'POST') return json({ ...await share.configureChecked(JSON.parse(await body(req))), file: FILE });
+      if (url === '/api/share/server' && req.method === 'POST') return json({ ...share.selectServer(JSON.parse(await body(req)).url), file: FILE });
+      if (url === '/api/share/server' && req.method === 'DELETE') return json({ ...share.removeServer(q.get('url')), file: FILE });
       // comments made on the share links of the open file, live (an SSE `comments` event on every change)
       if (url === '/api/comments' && req.method === 'GET') return json(share.comments(FILE, (id) => emit('comments', { id })));
       if (url === '/api/comments' && req.method === 'POST') { const { link, ...msg } = JSON.parse(await body(req)); share.comment(link, msg); return json({ ok: true }); }
