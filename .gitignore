@@ -5,6 +5,7 @@ examples/exports/
 *.pena-backup
 src-tauri/target/
 src-tauri/binaries/
+src-tauri/icons-pack/
 src-tauri/gen/
 .env
 .env.*

@@ -14,6 +14,7 @@ import { execFile, execFileSync, spawn as spawnProcess, spawnSync } from 'node:c
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { codexTurn, configArgs } from './codex.mjs';
@@ -977,6 +978,28 @@ function stopRenderer() { clearTimeout(rendererIdle); rendererProc?.kill(); rend
 
 // --- http ------------------------------------------------------------------------------------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.glsl': 'text/plain; charset=utf-8', '.json': 'application/json' };
+const ICON_PACKS = {
+  'lucide-static/icons': 'lucide',
+  'feather-icons/dist/icons': 'feather',
+  '@phosphor-icons/core/assets/regular': 'phosphor',
+  '@material-symbols/svg-400/outlined': 'material-outlined',
+  '@material-symbols/svg-400/rounded': 'material-rounded',
+  '@material-symbols/svg-400/sharp': 'material-sharp',
+};
+const iconPackCache = new Map();
+function readIconSvg(dir, name) {
+  const pack = ICON_PACKS[dir];
+  if (pack) {
+    if (!iconPackCache.has(pack)) {
+      const gz = path.join(ROOT, 'icons-pack', `${pack}.json.gz`);
+      iconPackCache.set(pack, fs.existsSync(gz) ? JSON.parse(zlib.gunzipSync(fs.readFileSync(gz))) : null);
+    }
+    const map = iconPackCache.get(pack);
+    if (map) return Object.hasOwn(map, name) ? map[name] : null;
+  }
+  const f = path.join(ROOT, 'node_modules', dir, name);
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
+}
 const bytes = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks); };
 // Saves next to the .pen (images/, shaders/) and returns the relative url. A file with the same name and bytes is
 // reused (adding the same library shader twice); a different one gets a free name.
@@ -1008,12 +1031,12 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('cache-control', 'no-cache'); // always revalidate the UI so updates show up
         return res.end(fs.readFileSync(f));
       }
-      // Icon libraries (see ICON_DIRS in public/render.js), from node_modules. Material Symbols files carry no fill:
-      // give them currentColor, like the others, so the canvas can recolor them.
+      // Icon libraries (see ICON_DIRS in public/render.js): packed .json.gz in desktop builds, node_modules in dev/Docker.
+      // Material Symbols files carry no fill: give them currentColor, like the others, so the canvas can recolor them.
       if (req.method === 'GET' && /^\/icons\/(lucide-static\/icons|feather-icons\/dist\/icons|@phosphor-icons\/core\/assets\/regular|@material-symbols\/svg-400\/(outlined|rounded|sharp))\/[\w-]+\.svg$/.test(url)) {
-        const f = path.join(ROOT, 'node_modules', url.slice(7));
-        if (!fs.existsSync(f)) return res.writeHead(404).end();
-        const svg = fs.readFileSync(f, 'utf8');
+        const rel = url.slice(7), slash = rel.lastIndexOf('/'), dir = rel.slice(0, slash), name = rel.slice(slash + 1);
+        const svg = readIconSvg(dir, name);
+        if (svg == null) return res.writeHead(404).end();
         res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' });
         return res.end(svg.includes('currentColor') ? svg : svg.replace('<svg', '<svg fill="currentColor"'));
       }

@@ -18,7 +18,6 @@ gtk = "0.18" # already in the tree through Tauri: sizing the tab bar
 
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = "thin"
 strip = true
 panic = "abort"

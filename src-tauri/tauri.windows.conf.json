@@ -1,3 +1,6 @@
 {
-  "bundle": { "targets": ["nsis"] }
+  "bundle": {
+    "targets": ["nsis"],
+    "windows": { "nsis": { "compression": "zlib" } }
+  }
 }
