@@ -57,7 +57,12 @@ fn state_of(id: &str, file: &str) -> Arc<Chat> {
         // app process. If that one's MCP server was down when the session was born, resuming it keeps the agent
         // tool-less forever. Start a new session instead: the handoff gives it the whole conversation.
         if provider == "opencode" { continue }
-        let s = if provider == "codex" { Session { codex_id: Some(v.into()), ..Default::default() } } else { Session { claude: Some(v.into()), ..Default::default() } };
+        // agy gets its tools again on every resume
+        let s = match provider.as_str() {
+            "codex" => Session { codex_id: Some(v.into()), ..Default::default() },
+            "agy" => Session { agy: Some(v.into()), ..Default::default() },
+            _ => Session { claude: Some(v.into()), ..Default::default() },
+        };
         inner.main.insert(pid.clone(), Arc::new(AsyncMutex::new(s)));
         inner.natives.insert(pid, v.into());
     }
@@ -339,6 +344,7 @@ fn turn_for(req: &Value, acc: &Value, st: &Chat, agent: &str) -> Turn {
         claude_bin: settings::claude_bin().into(),
         codex_bin: settings::codex_bin().into(),
         opencode_bin: settings::opencode_bin().into(),
+        agy_bin: settings::agy_bin().into(),
         global_codex_servers: settings::global_codex_servers(codex_home.as_deref()),
         codex_home: Some(codex_home.unwrap_or_else(settings::codex_home)),
         global_opencode_servers: settings::global_opencode_servers(),
@@ -403,6 +409,7 @@ async fn run(req: Value, session: Sess, st: Arc<Chat>, opts: RunOpts) -> Value {
         let r = match acc["provider"].as_str() {
             Some("codex") => pena_agents::run_codex(&turn, &mut s, token.clone(), &say).await,
             Some("opencode") => pena_agents::run_opencode(&turn, &mut s, token.clone(), &say).await,
+            Some("agy") => pena_agents::run_agy(&turn, &mut s, token.clone(), &say).await,
             _ => pena_agents::run_claude(&turn, &mut s, token.clone(), &say).await,
         };
         // the CLI session id the chat history keeps, when this is the chat's own (not a spawned) session

@@ -292,8 +292,10 @@ async fn get_app_state(env: &Env) -> Result<Vec<Value>> {
         Ok(crate::summary::app_state(&doc, &lib, &s(&file), &state))
     })
     .await?;
+    // the skill rides along: external agents (any MCP client) otherwise design without ever calling read_skill
+    let skill = format!("<pena-skill>\n{}\n</pena-skill>", doc::read_skill(Some("SKILL.md"))?);
     let docs = format!("<execute-documentation>\n{}\n\n{}\n</execute-documentation>", doc::read_skill(Some("execute.md"))?, doc::read_skill(Some("schema.md"))?);
-    Ok(vec![text(summary), text(docs)])
+    Ok(vec![text(summary), text(skill), text(docs)])
 }
 
 // The link names its own file, so it works on any .pen, open or not (screenshots only for the open one).

@@ -26,6 +26,7 @@ struct Bins {
     claude: String,
     codex: String,
     opencode: String,
+    agy: String,
 }
 static BINS: OnceLock<Bins> = OnceLock::new();
 
@@ -146,6 +147,7 @@ fn bins() -> &'static Bins {
             claude: find(&path, "claude").unwrap_or_else(|| "claude".into()),
             codex: find(&path, "codex").unwrap_or_else(|| "codex".into()),
             opencode: newest.or_else(|| find(&path, "opencode")).unwrap_or_else(|| "opencode".into()),
+            agy: find(&path, "agy").unwrap_or_else(|| "agy".into()), // Google Antigravity CLI
             path,
         }
     })
@@ -170,6 +172,9 @@ pub fn codex_bin() -> &'static str {
 pub fn opencode_bin() -> &'static str {
     &bins().opencode
 }
+pub fn agy_bin() -> &'static str {
+    &bins().agy
+}
 pub fn codex_home() -> PathBuf {
     std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".codex"))
 }
@@ -191,7 +196,7 @@ pub fn account_env_var(provider: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-const PROVIDERS: [(&str, &str); 3] = [("claude", "Claude"), ("codex", "Codex"), ("opencode", "OpenCode")];
+const PROVIDERS: [(&str, &str); 4] = [("claude", "Claude"), ("codex", "Codex"), ("opencode", "OpenCode"), ("agy", "Antigravity")];
 fn provider_name(p: &str) -> Option<&'static str> {
     PROVIDERS.iter().find(|x| x.0 == p).map(|x| x.1)
 }
@@ -215,7 +220,7 @@ fn write_accounts_file(list: &[Value]) -> Result<()> {
     Ok(())
 }
 
-/// -> [{ id, provider, name, env: { VAR: dir } }]: the three CLI logins, then the extra accounts.
+/// -> [{ id, provider, name, env: { VAR: dir } }]: the four CLI logins, then the extra accounts.
 pub fn accounts() -> Vec<Value> {
     let mut out: Vec<Value> = PROVIDERS.iter().map(|(p, n)| json!({ "id": p, "provider": p, "name": n, "env": {} })).collect();
     for a in read_accounts_file() {
@@ -334,6 +339,46 @@ pub fn global_opencode_servers() -> Vec<String> {
 }
 
 // ---------------------------------------------------------------- providers
+/// `agy models` lists "<id>\t<name>" lines (pena-agents parses them into the catalog); any such line means you're in.
+fn agy_has_models(out: &str) -> bool {
+    out.split('\n').any(|l| {
+        let mut c = l.split('\t').map(str::trim);
+        matches!((c.next(), c.next()), (Some(id), Some(name)) if !id.is_empty() && !name.is_empty())
+    })
+}
+
+/// The ACP handshake (initialize + authenticate) signs in and names your plan: no model request, so it costs nothing.
+async fn agy_handshake(env: &HashMap<String, String>) -> Result<Option<String>> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut child = tokio::process::Command::new(agy_bin())
+        .arg("acp")
+        .current_dir(std::env::temp_dir())
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false }, "clientInfo": { "name": "pena", "version": "0.1.0" } } });
+    let auth = json!({ "jsonrpc": "2.0", "id": 2, "method": "authenticate", "params": { "methodId": "oauth-personal" } });
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(format!("{init}\n{auth}\n").as_bytes()).await?;
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    while let Some(line) = lines.next_line().await? {
+        let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
+        if m["method"].is_null() && m["error"].is_object() {
+            bail!("{}", js_str(m["error"].get("message")));
+        }
+        if m["id"] == 2 && m["method"].is_null() {
+            return Ok(m["result"]["_meta"]["antigravity"]["tier"]["name"].as_str().map(String::from));
+        }
+    }
+    let mut err = String::new();
+    let _ = tokio::io::AsyncReadExt::read_to_string(&mut child.stderr.take().unwrap(), &mut err).await;
+    bail!("{}", err.trim().split('\n').next_back().filter(|l| !l.is_empty()).unwrap_or("agy acp saiu sem responder"))
+}
+
 // One status per account, keyed by account id (the default account's id is the provider name).
 async fn status_of(acc: Value) -> Value {
     let env = account_env(&acc);
@@ -386,6 +431,27 @@ async fn status_of(acc: Value) -> Value {
             "account": null,
             "org": null,
             "detail": if logged { Value::Null } else { json!(if detail.is_empty() { "Não está logado no Codex".to_string() } else { detail }) },
+        });
+    }
+    if provider == "agy" {
+        // `agy models` asks Google for your account's models: it only answers when the login works
+        let bin = agy_bin();
+        let (av, am) = tokio::join!(run(bin, &["--version"], T20, Some(&env)), run(bin, &["models"], T20, Some(&env)));
+        let connected = am.ok && agy_has_models(&am.out);
+        return json!({
+            "name": "Google Antigravity",
+            "provider": "agy",
+            "label": label,
+            "extra": false,
+            "installed": av.ok,
+            "version": av.out,
+            "binary": bin,
+            "connected": connected,
+            "method": if connected { json!("Conta Google") } else { Value::Null },
+            "plan": null,
+            "account": null,
+            "org": null,
+            "detail": if !av.ok { json!("Antigravity não encontrado (instale em antigravity.google)") } else if connected { Value::Null } else { json!(if am.err.is_empty() { "Não está logado no Antigravity".to_string() } else { am.err }) },
         });
     }
     let bin = opencode_bin();
@@ -467,6 +533,11 @@ pub async fn probe(id: &str) -> Result<Value> {
             }
             Ok(json!({ "status": "not-connected", "ms": ms(), "error": err_of(&r) }))
         }
+        "agy" => match tokio::time::timeout(PROBE_TIMEOUT, agy_handshake(&env)).await {
+            Ok(Ok(tier)) => Ok(json!({ "status": "connected", "model": tier, "ms": ms() })),
+            Ok(Err(e)) => Ok(json!({ "status": "not-connected", "ms": ms(), "error": first300(&e.to_string()) })),
+            Err(_) => Ok(json!({ "status": "not-connected", "ms": ms(), "error": "Tempo esgotado (90 s)" })),
+        },
         "opencode" => {
             let r = run(opencode_bin(), &args(&["run", "--format", "json", PROBE_PROMPT]), PROBE_TIMEOUT, Some(&env)).await;
             let ev = jsonl(&r.out);
@@ -520,6 +591,7 @@ pub async fn open_login_terminal(id: &str) -> Result<RunResult> {
     let (bin, cli_args): (&str, &[&str]) = match acc["provider"].as_str().unwrap_or("") {
         "claude" => (claude_bin(), &[]),
         "opencode" => (opencode_bin(), &["auth", "login"]),
+        "agy" => (agy_bin(), &["acp", "--login"]),
         _ => (codex_bin(), &["login"]),
     };
     let envs: Vec<(String, String)> = acc["env"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), js_str(Some(v)))).collect()).unwrap_or_default();
@@ -597,6 +669,9 @@ fn clients() -> Vec<ClientDef> {
         c("gemini", "Gemini CLI", h.join(".gemini").join("settings.json"), "mcpServers", None),
         c("cursor", "Cursor", h.join(".cursor").join("mcp.json"), "mcpServers", None),
         c("opencode", "OpenCode", h.join(".config").join("opencode").join("opencode.json"), "", None),
+        // the CLI and the desktop app keep separate lists: ~/.gemini/config (agy mcp add) vs ~/.gemini/antigravity
+        c("agy", "Antigravity CLI", h.join(".gemini").join("config").join("mcp_config.json"), "mcpServers", None),
+        c("antigravity", "Antigravity", h.join(".gemini").join("antigravity").join("mcp_config.json"), "mcpServers", None),
         c("kiro", "Kiro", h.join(".kiro").join("settings").join("mcp.json"), "mcpServers", None),
         c("claudeDesktop", "Claude Desktop", app_support.join("Claude").join("claude_desktop_config.json"), "mcpServers", None),
     ]

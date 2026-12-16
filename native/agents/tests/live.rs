@@ -35,6 +35,7 @@ fn turn(name: &str) -> Turn {
         claude_bin: which("claude"),
         codex_bin: which("codex"),
         opencode_bin: which("opencode"),
+        agy_bin: which("agy"),
         ..Default::default()
     }
 }
@@ -46,6 +47,7 @@ async fn go(provider: &str, t: Turn) -> (Session, Vec<(String, Value)>, anyhow::
     let r = match provider {
         "claude" => run_claude(&t, &mut s, CancellationToken::new(), &say).await,
         "codex" => run_codex(&t, &mut s, CancellationToken::new(), &say).await,
+        "agy" => run_agy(&t, &mut s, CancellationToken::new(), &say).await,
         _ => run_opencode(&t, &mut s, CancellationToken::new(), &say).await,
     };
     let ev = ev.into_inner().unwrap();
@@ -140,4 +142,24 @@ async fn live_opencode_models() {
     let models = list_opencode_models(&which("opencode")).await.unwrap();
     println!("{} models", models.len());
     assert!(!models.is_empty());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_agy_models() {
+    let models = list_agy_models(&which("agy")).await.unwrap();
+    println!("{}", serde_json::to_string_pretty(&models).unwrap());
+    assert!(!models.is_empty());
+}
+
+/// `agy acp` with Pena's MCP server: the design tool is answered as allowed and shows under its bare name.
+#[tokio::test]
+#[ignore]
+async fn live_agy_tools() {
+    let prompt = "Call the get_app_state tool of the pena-agy MCP server once, then reply with the word ok.";
+    let (s, ev, r) = go("agy", Turn { prompt: prompt.into(), ..turn("agy") }).await;
+    r.unwrap();
+    assert!(native_session("agy", &s).is_some());
+    assert!(ev.iter().any(|e| e.0 == "tool" && e.1["name"] == "get_app_state" && e.1["status"] == "done"));
+    assert!(ev.iter().any(|e| e.0 == "text" && e.1["done"] == true));
 }

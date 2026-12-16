@@ -87,7 +87,10 @@ async fn execute_in_the_app() {
     assert_eq!(jobs.lock().unwrap()[1], json!({ "ids": ["A"], "format": "svg", "outputPath": "out", "options": {} }));
     drop(t);
 
-    let state: Value = serde_json::from_str(&first_text(&tools::call(&env, "get_app_state", json!({})).await)).unwrap();
+    let app = tools::call(&env, "get_app_state", json!({})).await;
+    let skill = app["content"][1]["text"].as_str().unwrap();
+    assert!(skill.starts_with("<pena-skill>") && skill.contains("guide/landing-page.md"), "get_app_state carries the skill");
+    let state: Value = serde_json::from_str(&first_text(&app)).unwrap();
     assert_eq!(state["selection"], json!(["A"]));
     assert_eq!(state["topLevel"][0]["name"], "B", "the document in memory, not the file");
     assert_eq!(state["topLevel"][0]["rendered"], json!({ "width": 50, "height": 60 }));

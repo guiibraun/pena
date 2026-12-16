@@ -28,6 +28,7 @@ pub fn run_label(r: &Value) -> String {
             "claude" => "Claude",
             "codex" => "Codex",
             "opencode" => "OpenCode",
+            "agy" => "Antigravity",
             p => p,
         }
         .to_string()

@@ -12,8 +12,8 @@ fn accounts_per_provider() {
         std::env::set_var("USERPROFILE", &home);
     }
     let ids = || accounts().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
-    assert_eq!(ids(), "claude codex opencode");
-    assert_eq!(accounts().iter().map(|a| a["env"].clone()).collect::<Vec<_>>(), [json!({}), json!({}), json!({})]);
+    assert_eq!(ids(), "claude codex opencode agy");
+    assert_eq!(accounts().iter().map(|a| a["env"].clone()).collect::<Vec<_>>(), [json!({}), json!({}), json!({}), json!({})]);
 
     let work = add_account("claude", Some("Trabalho")).unwrap();
     assert_eq!(work["id"], "claude-2");
@@ -28,9 +28,10 @@ fn accounts_per_provider() {
     assert_eq!(accounts().iter().find(|a| a["id"] == "claude-3").unwrap()["name"], "Conta 3");
 
     assert_eq!(add_account("opencode", Some("x")).unwrap_err().to_string(), "OpenCode usa um único login do CLI");
+    assert_eq!(add_account("agy", Some("x")).unwrap_err().to_string(), "Antigravity usa um único login do CLI");
     assert_eq!(remove_account("claude").unwrap_err().to_string(), "A conta padrão não pode ser removida");
     remove_account("claude-2").unwrap();
-    assert_eq!(ids(), "claude codex opencode codex-2 claude-3");
+    assert_eq!(ids(), "claude codex opencode agy codex-2 claude-3");
 
     // same file the Bun server reads: a pretty-printed array of { id, provider, name }
     let saved = std::fs::read_to_string(home.join(".pena").join("accounts.json")).unwrap();

@@ -112,7 +112,7 @@
   },
   {
     "name": "get_app_state",
-    "description": "Current state of the Pena app: open file, user selection, themes, top-level frames, and the execute documentation. Call it before starting a task.",
+    "description": "Current state of the Pena app: open file, user selection, themes, top-level frames, the Pena design skill (rules and which guide to read) and the execute documentation. Call it before starting a task.",
     "inputSchema": {
       "type": "object",
       "properties": {

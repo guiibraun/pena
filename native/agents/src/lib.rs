@@ -1,4 +1,4 @@
-//! The agent runners of server.mjs (runClaude, runCodex, runOpencode) and the model catalogs, without the JS SDKs:
+//! The agent runners of server.mjs (runClaude, runCodex, runOpencode, runAgy) and the model catalogs, without the JS SDKs:
 //! each CLI is spawned with the arguments its SDK would pass and spoken to over its stdio JSON protocol.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,10 +10,12 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+mod agy;
 mod claude;
 mod codex;
 mod opencode;
 
+pub use agy::{AGY_SERVER, list_agy_models, parse_agy_models, run_agy};
 pub use claude::{list_claude_models, run_claude};
 pub use codex::{CodexOptions, CodexThread, list_codex_models, run_codex};
 pub use opencode::{list_opencode_models, run_opencode};
@@ -52,6 +54,7 @@ pub struct Turn {
     pub claude_bin: PathBuf,
     pub codex_bin: PathBuf,
     pub opencode_bin: PathBuf,
+    pub agy_bin: PathBuf,
     pub codex_home: Option<PathBuf>,
     pub global_codex_servers: Vec<String>,
     pub global_opencode_servers: Vec<String>,
@@ -70,6 +73,8 @@ pub struct Session {
     pub codex_key: Option<String>,
     /// OpenCode session id
     pub opencode: Option<String>,
+    /// Antigravity (ACP) session id
+    pub agy: Option<String>,
     /// the group context the Codex/OpenCode thread last saw (groupKey)
     pub group: Option<String>,
     /// the last turn's usage; the server sends it with `end` and clears it
@@ -88,6 +93,7 @@ impl Session {
         self.codex_id = None;
         self.codex_key = None;
         self.opencode = None;
+        self.agy = None;
     }
 }
 
@@ -99,6 +105,7 @@ pub fn native_session(provider: &str, s: &Session) -> Option<String> {
     match provider {
         "codex" => s.codex.as_ref().and_then(|t| t.id.clone()).or_else(|| s.codex_id.clone()),
         "opencode" => s.opencode.clone(),
+        "agy" => s.agy.clone(),
         _ => s.claude.clone(),
     }
 }
@@ -335,6 +342,8 @@ mod tests {
         send(run_claude(t, s, Default::default(), say));
         send(run_codex(t, s, Default::default(), say));
         send(run_opencode(t, s, Default::default(), say));
+        send(run_agy(t, s, Default::default(), say));
+        send(list_agy_models(Path::new("")));
         send(list_claude_models(Path::new(""), &t.env));
         send(list_opencode_models(Path::new("")));
     }
@@ -347,6 +356,8 @@ mod tests {
         assert_eq!(native_session("codex", &s).as_deref(), Some("new"));
         assert_eq!(native_session("claude", &s).as_deref(), Some("c"));
         assert_eq!(native_session("acc-123", &s).as_deref(), Some("c")); // extra Claude accounts
+        s.agy = Some("a".into());
+        assert_eq!(native_session("agy", &s).as_deref(), Some("a"));
         s.forget_native();
         assert_eq!(native_session("codex", &s), None);
     }

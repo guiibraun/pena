@@ -38,6 +38,7 @@ pub struct App {
     pub tools: OnceLock<tools::Env>,
     claude_models: Mutex<HashMap<String, Vec<Value>>>,
     opencode_models: Mutex<Option<Vec<Value>>>,
+    agy_models: Mutex<Option<Vec<Value>>>,
     jwks: Mutex<Option<jsonwebtoken::jwk::JwkSet>>,
     pub http: reqwest::Client,
 }
@@ -384,6 +385,14 @@ async fn opencode_models() -> Result<Vec<Value>> {
     Ok(m)
 }
 
+// Antigravity: `agy models` lists your account's models, one per thinking level, folded into efforts. Not cached on failure.
+async fn agy_models() -> Result<Vec<Value>> {
+    if let Some(m) = app().agy_models.lock().unwrap().clone() { return Ok(m) }
+    let m = pena_agents::list_agy_models(Path::new(settings::agy_bin())).await?;
+    *app().agy_models.lock().unwrap() = Some(m.clone());
+    Ok(m)
+}
+
 // --- http ----------------------------------------------------------------------------------------------------------
 fn mime(p: &str) -> &'static str {
     match Path::new(p).extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
@@ -692,6 +701,7 @@ async fn route(m: &Method, url: &str, q: &HashMap<String, String>, _h: &HeaderMa
             match a["provider"].as_str() {
                 Some("claude") => claude_models(a).await.unwrap_or_default(),
                 Some("codex") => codex_models(a),
+                Some("agy") => agy_models().await.unwrap_or_default(),
                 _ => opencode_models().await.unwrap_or_default(),
             }
         })).await;
@@ -721,7 +731,7 @@ pub async fn start(file_arg: Option<String>, port: u16) -> Result<()> {
         port: OnceLock::new(), file: RwLock::new(None), store, sse, clients: AtomicUsize::new(0), editor_ready: AtomicBool::new(false),
         editor_state: Mutex::new(json!({})), renders: Mutex::default(), render_seq: AtomicU64::new(0), renderer: Mutex::new(Renderer::new()), rects: Mutex::default(),
         mcp_state: Mutex::new(json!({ "ok": null, "tools": 0, "error": null, "fixed": [], "at": 0 })), kept_figma: Mutex::default(),
-        focused_at: AtomicU64::new(0), tools: OnceLock::new(), claude_models: Mutex::default(), opencode_models: Mutex::default(),
+        focused_at: AtomicU64::new(0), tools: OnceLock::new(), claude_models: Mutex::default(), opencode_models: Mutex::default(), agy_models: Mutex::default(),
         jwks: Mutex::default(), http: reqwest::Client::new(),
     });
     let codex = settings::account_of("codex").unwrap_or_default();
