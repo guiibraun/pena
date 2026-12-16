@@ -1,6 +1,6 @@
 // Context handoff between agents (handoff.mjs): what each provider's session missed, and read_chat.
 import assert from 'node:assert/strict';
-import { planHandoff, readChat, seenUntil } from './handoff.mjs';
+import { planHandoff, readChat, seenUntil, steerContext } from './handoff.mjs';
 
 const run = (agent, provider, model, items, reason = 'finished') => [
   { kind: 'start', agent, provider, model },
@@ -74,5 +74,13 @@ assert.match(read, /Input:\nSetVariables\(\.\.\.\)\nResult:\nx{2000}/);
 assert.doesNotMatch(read, /segredo/);
 assert.match(readChat(chat.concat(Array.from({ length: 40 }, () => ({ kind: 'user', text: 'y'.repeat(2000) })))), /Continue with read_chat\(\{ from: \d+, to: 56 \}\)/);
 assert.equal(readChat([]), 'The chat is empty.');
+
+// A steer that stops the turn carries that turn along: a run stopped before its CLI got the prompt would lose the request.
+const cut = steerContext([{ kind: 'user', text: 'Faça o pricing com 29, 59 e 99' }, ...run('Phantom', 'opencode', 'x', [], 'stopped')], 'Começando pelos cards');
+assert.match(cut, /^<interrupted_turn>/);
+assert.match(cut, /29, 59 e 99/);
+assert.match(cut, /run stopped by the user|Começando pelos cards/);
+assert.ok(cut.includes('when you were interrupted]\nComeçando pelos cards'));
+assert.equal(steerContext([]), '');
 
 console.log('ok    handoff');

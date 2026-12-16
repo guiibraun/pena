@@ -7,9 +7,11 @@ import readline from 'node:readline';
 export function openAcp(cmd, args, { cwd, env, signal, onRequest, onNotify }) {
   const child = spawn(cmd, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'] });
   const waits = new Map();
-  let next = 0, stderr = '', closed;
+  let next = 0, stderr = '', closed, died;
+  const exit = new Promise((_, no) => (died = no)); // rejects when the agent exits, for callers waiting on notifications
+  exit.catch(() => {});
   const write = (msg) => child.stdin.writable && child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`);
-  const end = (e) => { closed ??= e; for (const w of waits.values()) w.reject(e); waits.clear(); };
+  const end = (e) => { closed ??= e; died(e); for (const w of waits.values()) w.reject(e); waits.clear(); };
   child.stdin.on('error', () => {}); // the agent died while we were writing: `close` reports it
   child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-2000)));
   child.on('error', end);
@@ -28,6 +30,7 @@ export function openAcp(cmd, args, { cwd, env, signal, onRequest, onNotify }) {
     }
   });
   return {
+    closed: exit,
     request: (method, params) => (closed ? Promise.reject(closed) : new Promise((resolve, reject) => { const id = ++next; waits.set(id, { resolve, reject }); write({ id, method, params }); })),
     close: () => child.kill(),
   };

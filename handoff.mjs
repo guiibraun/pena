@@ -118,6 +118,22 @@ export function planHandoff({ messages, until = messages.length, provider, model
   };
 }
 
+// A steer that had to stop the turn (the CLI takes no input mid-turn): the next prompt carries that turn, from its
+// request on, plus the reply that was still streaming. The session may have none of it.
+export function steerContext(messages, partial = '') {
+  const runs = runsOf(messages), again = repeats(messages);
+  let text = [...messages.map((m, i) => !again[i] && entry(m, i, runs[i], false)), partial && `[reply being written when you were interrupted]\n${partial}`].filter(Boolean).join('\n\n');
+  if (!text) return '';
+  if (text.length > HANDOFF_CHARS) text = `${clip(text, 4000)}\n\n…\n\n${text.slice(4000 - HANDOFF_CHARS)}`; // the request and the latest work
+  return `<interrupted_turn>
+Your previous turn was interrupted only to deliver a message the user sent while you were working. This is that turn so far: the request and what had been done. Your session may not have it. Edits already made are in the document.
+
+${text}
+
+Keep working on that request, adjusted by the user's new message below. Drop it only if the new message replaces it.
+</interrupted_turn>`;
+}
+
 // read_chat: chat items by number, whole (tool inputs and results included), paged.
 export function readChat(messages, { from, to } = {}) {
   if (!messages.length) return 'The chat is empty.';

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pena: local design editor + embedded agents that run on YOUR subscriptions.
 //   Claude -> @anthropic-ai/claude-agent-sdk reuses the `claude` CLI login (Pro/Max). No API key.
-//   Codex  -> @openai/codex-sdk reuses `codex login` (ChatGPT plan). No API key.
+//   Codex  -> `codex app-server` reuses `codex login` (ChatGPT plan). No API key.
 //   OpenCode -> the `opencode` CLI with your `opencode auth login` credentials (Zen, Go, OpenRouter, ...).
 //     pen.dev runs OpenCode Zen/Go through its own agent with an API key (REA: @earendil-works/pi-ai); here
 //     it's the CLI you already use, so every provider you logged into there shows up.
@@ -16,7 +16,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { Codex } from '@openai/codex-sdk';
+import { codexTurn, configArgs } from './codex.mjs';
 import { save, EMPTY, systemPrompt, readSkill } from './doc.mjs';
 import { createStore } from './store.mjs';
 import crypto from 'node:crypto';
@@ -27,7 +27,7 @@ import { schemas, createTools, callTool } from './tools.mjs';
 import * as library from './library.mjs';
 import * as fonts from './fonts.mjs';
 import * as chats from './chats.mjs';
-import { planHandoff, readChat } from './handoff.mjs';
+import { steerContext, planHandoff, readChat } from './handoff.mjs';
 import { createLimiter } from './limiter.mjs';
 import { agyTurn, parseModels, permission, seatbelt, AGY_SERVER } from './agy.mjs';
 import { listSkills, skillContent, addSkill, removeSkill } from './skills.mjs';
@@ -113,7 +113,7 @@ function stateOf(id, file = FILE) {
   if (st) return st;
   const c = file && chats.byId(file, id);
   st = {
-    id, file, main: {}, profiles: new Map(), running: new Set(), active: new Map(), // active: agents working now (the UI restores them on switch)
+    id, file, main: {}, profiles: new Map(), running: new Set(), steers: new Map(), active: new Map(), // active: agents working now (the UI restores them on switch)
     lastChat: { provider: 'claude' }, spawnBudget: 0, split: null, variations: null, picked: null,
     slots: createLimiter(MAX_PARALLEL_AGENTS),
   };
@@ -140,7 +140,7 @@ const currentState = () => (FILE ? stateOf(chats.current(FILE)?.id) : null);
 const runningInfo = (id) => [...(liveChats.get(id)?.active.values() ?? [])];
 // The main chat's agent sessions, saved with their conversation so a reopened chat resumes with its context.
 // Keyed by provider id, which is the account id for extra accounts.
-const saveSessions = (st) => st?.file && chats.setSessions(st.file, Object.fromEntries(Object.entries(st.main).map(([id, s]) => [id, s.claude ?? s.codex?.id ?? s.codexId ?? s.opencode ?? s.agy]).filter(([, v]) => v)), st.id);
+const saveSessions = (st) => st?.file && chats.setSessions(st.file, Object.fromEntries(Object.entries(st.main).map(([id, s]) => [id, s.claude ?? s.codexId ?? s.opencode ?? s.agy]).filter(([, v]) => v)), st.id);
 // watchFile (polling) survives the atomic rename in save(); fs.watch loses the inode.
 
 // --- agents ----------------------------------------------------------------------------------
@@ -220,14 +220,40 @@ const listAgyModels = () =>
 
 // Images from the chat (data URLs): Claude takes them as content blocks of a streamed user message.
 const dataUrl = (d) => { const m = /^data:([^;]+);base64,(.*)$/s.exec(d); return m && { mime: m[1], b64: m[2] }; };
-function claudePrompt(prompt, images = [], docs = []) {
-  if (!images.length && !docs.length) return prompt;
-  const content = [
-    ...images.map(dataUrl).filter(Boolean).map(({ mime, b64 }) => ({ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } })),
-    ...docs.map((b64) => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } })),
-    { type: 'text', text: prompt },
-  ];
-  return (async function* () { yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' }; })();
+// Claude's input stays open for the whole turn, so a steer can push another user message into it (like T3 Code). The
+// CLI takes it after the running tool call, or as a follow-up turn, and replays its uuid once it has it: until then
+// the input must not close.
+function claudeInput(prompt, images, docs) {
+  const queue = [], steered = new Set();
+  let wake, closed = false;
+  const message = (prompt, images = [], docs = []) => {
+    const files = [
+      ...images.map(dataUrl).filter(Boolean).map(({ mime, b64 }) => ({ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } })),
+      ...docs.map((b64) => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } })),
+    ];
+    return { type: 'user', message: { role: 'user', content: files.length ? [...files, { type: 'text', text: prompt }] : prompt }, parent_tool_use_id: null, session_id: '', uuid: crypto.randomUUID() };
+  };
+  queue.push(message(prompt, images, docs));
+  return {
+    messages: (async function* () {
+      for (;;) {
+        while (queue.length) yield queue.shift();
+        if (closed) return;
+        await new Promise((r) => (wake = r));
+      }
+    })(),
+    steer: ({ prompt, images, docs }) => {
+      if (closed) return false;
+      const m = message(prompt, images, docs);
+      steered.add(m.uuid);
+      queue.push(m);
+      wake?.();
+      return true;
+    },
+    took: (uuid) => steered.delete(uuid),
+    get waiting() { return steered.size > 0; },
+    close: () => { closed = true; wake?.(); },
+  };
 }
 
 // Any other file from the chat: saved under ~/.pena/attachments; text goes into the prompt, PDFs also go to Claude
@@ -300,10 +326,11 @@ const realPath = (p) => { try { return fs.realpathSync(p); } catch { return p; }
 const secrets = (root) => SECRETS.flatMap((p) => [`${root}/${p}`, `${root}/**/${p}`]);
 const inside = (p, dir) => { const r = path.relative(dir, path.resolve(dir, String(p))); return !r.startsWith('..') && !path.isAbsolute(r); };
 
-async function runClaude({ prompt, model, effort, images, docs, provider }, session, signal, say, agent, conv) {
+async function runClaude({ prompt, model, effort, images, docs, provider }, session, signal, say, agent, conv, onSteer) {
   const cwd = path.dirname(FILE), root = projectRoot(cwd);
+  const input = claudeInput(prompt, images, docs);
   const q = query({
-    prompt: claudePrompt(prompt, images, docs),
+    prompt: input.messages,
     options: {
       cwd,
       env: settings.accountEnv(settings.accountOf(provider) ?? { env: {} }),
@@ -320,6 +347,7 @@ async function runClaude({ prompt, model, effort, images, docs, provider }, sess
       mcpServers: { ...claudeExtraServers(), pena: mcp(agent, conv) },
       pathToClaudeCodeExecutable: settings.CLAUDE_BIN,
       includePartialMessages: true, // token-by-token text, thinking and tool input, like pen.dev's chat
+      extraArgs: { 'replay-user-messages': null }, // says when a steered message was taken
       // The design tools plus the project's files; everything else is refused.
       canUseTool: async (name, input) =>
         name.startsWith('mcp__pena__') || Object.keys(settings.agentMcpServers()).some((s) => name.startsWith(`mcp__${s}__`)) ||
@@ -338,7 +366,9 @@ async function runClaude({ prompt, model, effort, images, docs, provider }, sess
   });
   let msgId = '';
   const blocks = new Map(); // stream index -> block being streamed
-  for await (const m of q) {
+  onSteer(input.steer);
+  try { for await (const m of q) {
+    if (m.type === 'user' && m.isReplay) input.took(m.uuid);
     if (m.type === 'system' && m.subtype === 'init') {
       (session.claude = m.session_id), say('model', { model: m.model });
       // the design tools come from a child process: if it did not start, this turn cannot edit the file at all
@@ -386,7 +416,11 @@ async function runClaude({ prompt, model, effort, images, docs, provider }, sess
     if (m.type === 'result') {
       session.usage = { costUsd: m.total_cost_usd, turns: m.num_turns, input: m.usage?.input_tokens, output: m.usage?.output_tokens, cacheRead: m.usage?.cache_read_input_tokens, cacheWrite: m.usage?.cache_creation_input_tokens };
       if (m.subtype !== 'success') throw new Error(m.subtype === 'error_max_turns' ? 'Limite de turnos atingido' : m.subtype);
+      if (!input.waiting) input.close();
     }
+  } } finally {
+    onSteer(null);
+    input.close();
   }
 }
 const shortTool = (n) => n.replace(/^mcp__.+?__/, '');
@@ -405,82 +439,47 @@ const codexServer = (c) => (c.url ? { url: c.url, ...(c.headers && { http_header
 const CODEX_PROFILE = process.platform !== 'win32';
 const codexPermissions = (root) => {
   const deny = [...SECRETS.map((p) => `${root}/**/${p}`), ...HOME_SECRETS].map((p) => `${JSON.stringify(p)} = "deny"`);
-  return ['default_permissions="pena"', 'permissions.pena.extends=":workspace"', `permissions.pena.filesystem={glob_scan_max_depth = 8, ${deny.join(', ')}}`];
+  return ['default_permissions="pena"', 'permissions.pena.extends=":workspace"', `permissions.pena.filesystem={glob_scan_max_depth = 8, ${JSON.stringify(root)} = "write", ${deny.join(', ')}}`];
 };
-// One client per agent name: the pena MCP server tells the app which agent made each edit (canvas cursors).
-const codexClients = new Map();
-const codex = (agent, root, acc, conv) => {
-  const extra = settings.agentMcpServers();
-  const key = JSON.stringify([extra, agent, root, acc.id, conv]);
-  if (codexClients.has(key)) return codexClients.get(key);
-  const globals = globalCodexServers(acc.env.CODEX_HOME);
-  const client = (new Codex({
-    codexPathOverride: settings.CODEX_BIN,
-    env: settings.accountEnv(acc),
-    ...(CODEX_PROFILE && { configOverrides: codexPermissions(root) }),
-    config: {
+// One `codex app-server` per turn (codex.mjs). The config names the agent: the pena MCP server tells the app which
+// agent made each edit (canvas cursors).
+const codexArgs = (agent, root, acc, conv) => {
+  const extra = settings.agentMcpServers(), globals = globalCodexServers(acc.env.CODEX_HOME);
+  return [
+    ...configArgs({
+      web_search: 'live', // research on the web, like Claude's WebSearch
+      ...(!CODEX_PROFILE && { sandbox_workspace_write: { writable_roots: [root] } }), // the git root may be above the .pen's folder
       mcp_servers: {
         ...Object.fromEntries(globals.map((name) => [name, { enabled: false }])),
         // a server you also have in config.toml gets its own name: Codex merges same-named entries (url + command fails)
         ...Object.fromEntries(Object.entries(extra).map(([n, c]) => [globals.includes(n) ? `${n}-pena` : n, { ...codexServer(c), default_tools_approval_mode: 'approve' }])),
         pena: { ...mcp(agent, conv), default_tools_approval_mode: 'approve', tool_timeout_sec: 300 },
       },
-    },
-  }));
-  codexClients.set(key, client);
-  return client;
+    }),
+    ...(CODEX_PROFILE ? codexPermissions(root).flatMap((o) => ['-c', o]) : []),
+  ];
 };
+// Codex takes images as local files.
+const imageFiles = (images = []) => images.map(dataUrl).filter(Boolean).map(({ mime, b64 }, i) => {
+  const f = path.join(os.tmpdir(), `pena-${Date.now()}-${i}.${mime.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png'}`);
+  fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+  return f;
+});
 
-async function runCodex({ prompt, model, effort, images = [], provider }, session, signal, say, agent, conv) {
+async function runCodex({ prompt, model, effort, images = [], provider }, session, signal, say, agent, conv, onSteer) {
   const root = projectRoot(path.dirname(FILE));
   const acc = settings.accountOf(provider) ?? { id: 'codex', env: {} };
-  const options = {
-    workingDirectory: path.dirname(FILE),
-    skipGitRepoCheck: true,
-    additionalDirectories: [root], // the git root may be above the .pen's folder
-    ...(!CODEX_PROFILE && { sandboxMode: 'workspace-write' }), // the profile already sets it; Codex refuses both
-    webSearchMode: 'live', // research on the web, like Claude's WebSearch
-    approvalPolicy: 'never',
-    ...(model && { model }),
-    ...(effort && { modelReasoningEffort: effort }),
-  };
-  const key = JSON.stringify(options);
   const group = groupFor(conv), gkey = groupKey(group);
-  if (!session.codex && session.codexId) {
-    session.codex = codex(agent, root, acc, conv).resumeThread(session.codexId, options); // conversation restored from the chat history
-  } else if (!session.codex) {
-    session.codex = codex(agent, root, acc, conv).startThread(options);
-    prompt = `${SYSTEM(group)}\n\n---\n\n${prompt}`; // first turn only; codex persists the thread
-    session.group = gkey;
-  } else if (session.codexKey !== key && session.codex.id) {
-    session.codex = codex(agent, root, acc, conv).resumeThread(session.codex.id, options); // switch model/effort, keep the conversation
-  }
-  session.codexKey = key;
+  if (!session.codexId) { prompt = `${SYSTEM(group)}\n\n---\n\n${prompt}`; session.group = gkey; } // first turn only; codex persists the thread
   if (session.group !== gkey) { prompt = `${groupSync(group)}\n\n---\n\n${prompt}`; session.group = gkey; }
-  // Codex takes images as local files.
-  const files = images.map(dataUrl).filter(Boolean).map(({ mime, b64 }, i) => {
-    const f = path.join(os.tmpdir(), `pena-${Date.now()}-${i}.${mime.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png'}`);
-    fs.writeFileSync(f, Buffer.from(b64, 'base64'));
-    return f;
+  session.usage = await codexTurn({
+    bin: settings.CODEX_BIN, args: codexArgs(agent, root, acc, conv), env: settings.accountEnv(acc),
+    cwd: path.dirname(FILE), signal: signal.signal,
+    threadId: session.codexId, onThread: (id) => (session.codexId = id),
+    model, effort, ...(!CODEX_PROFILE && { sandbox: 'workspace-write' }), // the profile already sets it
+    text: prompt, images: imageFiles(images), say,
+    onSteer: (fn) => onSteer(fn && ((m) => fn({ text: m.prompt, images: imageFiles(m.images) }))),
   });
-  const input = files.length ? [{ type: 'text', text: prompt }, ...files.map((f) => ({ type: 'local_image', path: f }))] : prompt;
-  const { events } = await session.codex.runStreamed(input, { signal: signal.signal });
-  say('model', { model: model ?? 'codex' });
-  const status = (it) => (it.status === 'failed' ? 'error' : it.status === 'completed' ? 'done' : 'running');
-  for await (const e of events) {
-    const it = e.item;
-    if (it && e.type.startsWith('item.')) {
-      const done = e.type === 'item.completed';
-      if (it.type === 'agent_message') say('text', { id: it.id, text: it.text, done }, done ? null : it.id);
-      if (it.type === 'reasoning') say('thinking', { id: it.id, text: it.text, done }, done ? null : it.id);
-      if (it.type === 'mcp_tool_call') say('tool', { id: it.id, name: it.tool, input: it.arguments, status: status(it), output: textOf(it.result?.content) || it.error?.message, images: imagesOf(it.result?.content) });
-      if (it.type === 'command_execution') say('tool', { id: it.id, name: 'shell', input: { command: it.command }, status: status(it), output: (it.aggregated_output ?? '').slice(-4000) });
-      if (it.type === 'web_search') say('tool', { id: it.id, name: 'web_search', input: { query: it.query }, status: done ? 'done' : 'running' });
-      if (it.type === 'todo_list') say('todos', { items: it.items.map((t) => ({ text: t.text, status: t.completed ? 'completed' : 'pending' })) });
-    }
-    if (e.type === 'turn.completed') session.usage = { input: e.usage?.input_tokens, cacheRead: e.usage?.cached_input_tokens, output: e.usage?.output_tokens };
-    if (e.type === 'turn.failed') throw new Error(e.error.message);
-  }
 }
 
 // OpenCode (v2): one `opencode run --standalone --format json` per turn, resumed by session id. --standalone runs a
@@ -630,6 +629,7 @@ async function run(req, session, st, { parent, variation, handoff } = {}) {
   const say = (kind, data, throttleKey = null) => {
     if (kind === 'tool' && isDesignTool(data?.name)) designed = true;
     if (kind === 'text' && data?.text) said = String(data.text).slice(-2000);
+    if (kind === 'text') info.partial = data.done ? '' : said; // what a steer would cut off
     if (!throttleKey) { if (data?.id) clearTimeout(pending.get(data.id)), pending.delete(data.id); return send(kind, data); }
     const wait = 60 - (Date.now() - (last.get(throttleKey) ?? 0));
     clearTimeout(pending.get(throttleKey));
@@ -637,6 +637,8 @@ async function run(req, session, st, { parent, variation, handoff } = {}) {
     pending.set(throttleKey, setTimeout(() => (last.set(throttleKey, Date.now()), send(kind, data)), wait));
   };
   let t0 = Date.now();
+  // the chat's own agent takes steers while its CLI can; spawned agents and variations don't
+  const onSteer = (fn) => void (fn && !parent && !variation ? st.steers.set(agent, { provider: req.provider, model: req.model, fn }) : st.steers.delete(agent));
   if (handoff) send('handoff', handoff);
   const acc = settings.accountOf(req.provider ?? 'claude'), label = acc?.name;
   // over the chat's parallel limit the run waits (shown as queued until its CLI reports the model); stop cancels it
@@ -650,13 +652,14 @@ async function run(req, session, st, { parent, variation, handoff } = {}) {
     release = await st.slots.acquire(controller.signal);
     info.queued = false;
     info.t0 = t0 = Date.now();
-    await ({ codex: runCodex, opencode: runOpencode, agy: runAgy }[acc.provider] ?? runClaude)(req, session, controller, say, agent, st.id);
+    await ({ codex: runCodex, opencode: runOpencode, agy: runAgy }[acc.provider] ?? runClaude)(req, session, controller, say, agent, st.id, onSteer);
   } catch (e) {
     const message = String(e.message ?? e);
     end = controller.signal.aborted ? { reason: 'stopped' } : { reason: 'failed', message, provider: req.provider, ...(TOOLS_DOWN.test(message) && { tools: true }) };
   } finally {
     release?.();
     st.running.delete(controller);
+    st.steers.delete(agent);
     st.active.delete(agent);
   }
   for (const t of pending.values()) clearTimeout(t);
@@ -696,7 +699,7 @@ function withSkills(prompt, names = [], conv) {
 // Context handoff (handoff.mjs): each provider's session only saw its own turns, so before a turn it gets what it
 // missed of the chat. A session its CLI no longer has (the .pen moved, the CLI's history was cleaned) is replaced
 // once by a new one that gets the whole conversation, like T3 Code's fallback.
-const nativeOf = (provider, s) => (provider === 'codex' ? s.codex?.id ?? s.codexId : provider === 'opencode' ? s.opencode : provider === 'agy' ? s.agy : s.claude);
+const nativeOf = (provider, s) => (provider === 'codex' ? s.codexId : provider === 'opencode' ? s.opencode : provider === 'agy' ? s.agy : s.claude);
 const GONE = /no (conversation|session|thread) found|\b(conversation|session|thread)\b[^\n]{0,40}\bnot found/i;
 // the design tools did not load: a new session is what makes the CLI pick them up again
 const TOOLS_DOWN = /ferramentas de design|pena MCP|mcp__pena|server process exited|não (está|foi) carregad|not loaded/i;
@@ -725,7 +728,7 @@ async function runTurn(req, session, until, st, opts = {}, replaced = false) {
   const down = end.reason === 'failed' && (end.tools || TOOLS_DOWN.test(end.message ?? ''));
   if (replaced || end.reason !== 'failed' || !nativeOf(req.provider, session) || !(GONE.test(end.message ?? '') || down)) return end;
   if (down) mcpCheck().catch(() => {}); // say it in the UI while the new session starts
-  for (const k of ['claude', 'codex', 'codexId', 'codexKey', 'opencode', 'agy']) delete session[k];
+  for (const k of ['claude', 'codexId', 'opencode', 'agy']) delete session[k];
   return runTurn(req, session, until, st, opts, true);
 }
 
@@ -737,17 +740,24 @@ async function chat(req, id) {
   const conv = (id && chats.byId(FILE, id)) || chats.current(FILE, { create: true });
   const st = stateOf(conv.id);
   const { agents = 1, parallel = 'split', skills: skillNames = [] } = req;
-  chats.append(FILE, { kind: 'user', text: req.shown ?? req.prompt, files: (req.files ?? []).map((f) => f.name), images: (req.images ?? []).length, context: req.context ?? null, skills: req.skills ?? [] }, conv.id);
+  chats.append(FILE, userMessage(req), conv.id);
   const until = conv.messages.length - 1; // this turn's user message: handoffs cover what came before
+  if (!req.interrupted) st.turnAt = until; // a steer that restarts the turn keeps the original request in it
   const attached = attachFiles(req.files);
   let prompt = withSkills((st.picked ? `${st.picked}\n\n` : '') + req.prompt + attached.text, skillNames, st.id) + designRules(req);
+  if (req.interrupted) prompt = `${req.interrupted}\n\n${prompt}`;
   st.picked = null;
   req = { ...req, files: undefined, docs: attached.docs };
   st.lastChat = { ...req, prompt: req.prompt + attached.text, docs: undefined }; // spawned agents get the text (in their prompts), not the PDFs again
+  // until the run below registers itself, a steer has nothing to stop: it waits for this
+  let started;
+  st.starting = new Promise((r) => (started = r));
   try {
     const [state] = await tools.get_app_state();
     prompt += `\n\nYou are inside the Pena app, in this chat: the user is already here, looking at the canvas.\nCurrent app state (fetched right before this turn; no need to call get_app_state first):\n${state.text}`;
   } catch {}
+  st.starting = null;
+  started(); // whoever waits resumes after the synchronous run() calls below
   const n = Math.max(1, Math.min(8, Number(agents) || 1));
   if (n > 1 && parallel === 'side-by-side') {
     st.spawnBudget = 0;
@@ -775,6 +785,35 @@ async function chat(req, id) {
   if (st.split !== round || end.reason !== 'finished' || ends.some((e) => e.reason === 'stopped')) return;
   st.split = null;
   run({ ...req, images: [], docs: [], prompt: 'The designer agents you spawned have finished. Review the whole design as one: TakeScreenshot of every part, compare them, and fix what diverges between parts — colors, typography, spacing, alignment, components redrawn instead of reused, leftover placeholder: true. Keep each part\'s content; only make them consistent. Reply in a sentence or two.' }, session, st);
+}
+
+const userMessage = (req) => ({ kind: 'user', text: req.shown ?? req.prompt, files: (req.files ?? []).map((f) => f.name), images: (req.images ?? []).length, context: req.context ?? null, skills: req.skills ?? [] });
+
+// ⌘Enter while agents work. Same agent and model, on a CLI that takes input mid-turn (Claude, Codex): the message goes
+// into the running turn, like T3 Code. Otherwise the turn is stopped and restarted with what it was doing in the prompt.
+// One at a time per chat, so two quick steers never start two runs on the same session.
+function steer(req, id) {
+  const st = stateOf(id);
+  if (!st) return chat(req).then(() => 'ok');
+  const job = (st.steering ?? Promise.resolve()).then(() => steerNow(req, st));
+  st.steering = job.catch(() => {});
+  return job;
+}
+async function steerNow(req, st) {
+  while (st.starting) await st.starting;
+  if (!st.running.size) return chat(req, st.id), 'ok';
+  const live = [...st.steers.values()], target = live.length === 1 && live[0];
+  if (target && (target.provider ?? 'claude') === (req.provider ?? 'claude') && (target.model || 'default') === (req.model || 'default')) {
+    const attached = attachFiles(req.files);
+    const prompt = withSkills(req.prompt + attached.text, req.skills ?? [], st.id) + designRules(req);
+    if (await target.fn({ prompt, images: req.images ?? [], docs: attached.docs })) return chats.append(st.file, userMessage(req), st.id), 'steered';
+  }
+  const partial = [...st.active.values()].filter((a) => !a.parent).map((a) => a.partial).filter(Boolean).join('\n\n');
+  const interrupted = steerContext((chats.byId(st.file, st.id)?.messages ?? []).slice(st.turnAt ?? 0), partial);
+  st.running.forEach((c) => c.abort());
+  while (st.running.size) await new Promise((r) => setTimeout(r, 50));
+  chat({ ...req, interrupted }, st.id);
+  return 'ok';
 }
 
 // spawn_agents: extra agents with the chat's provider/model/effort, each confined to its container nodes.
@@ -1070,14 +1109,8 @@ const server = http.createServer(async (req, res) => {
         const msg = JSON.parse(await body(req));
         const conv = FILE ? chats.current(FILE, { create: true }) : null;
         if (msg.provider === 'reset') { if (FILE) return json({ id: chats.startNew(FILE).id }); }
-        else if (msg.steer) {
-          // Steer: stop this conversation's turn and send this one as soon as its runs have wound down (same session).
-          const st = stateOf(conv?.id);
-          if (st?.running.size) {
-            st.running.forEach((c) => c.abort());
-            (async () => { while (st.running.size) await new Promise((r) => setTimeout(r, 50)); chat(msg, conv.id); })();
-          } else chat(msg, conv?.id);
-        } else chat(msg, conv?.id);
+        else if (msg.steer) return res.end((await steer(msg, conv?.id)) ?? 'ok');
+        else chat(msg, conv?.id);
         return res.end('ok');
       }
       if (url === '/api/variation' && req.method === 'POST') return json(pickVariation(JSON.parse(await body(req)).agent));

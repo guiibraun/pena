@@ -3,7 +3,7 @@
 An agent-powered design editor inspired by [pen.dev](https://pen.dev), that runs on the AI subscriptions you already pay for. No API keys.
 
 - **Claude**: your `claude` login (Pro/Max), through `@anthropic-ai/claude-agent-sdk`
-- **Codex**: your `codex login` (ChatGPT), through `@openai/codex-sdk`
+- **Codex**: your `codex login` (ChatGPT), through `codex app-server`
 - **OpenCode**: the `opencode` CLI with your own logins (`opencode auth login`: Zen, Go, OpenRouter, OpenAI…), one `opencode run --format json` per turn
 - **Antigravity**: your `agy` login (Google account), through `agy acp` (Agent Client Protocol, the same integration T3 Code uses), one process per turn with the session resumed by id
 

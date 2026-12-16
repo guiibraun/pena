@@ -1664,7 +1664,8 @@ function emptyChat() {
     h('div', { class: 'tip' }, h('b', {}, 'Gerar código'), 'Peça ao agente para implementar o design em React, Tailwind, Next.js ou a stack que preferir. Para um HTML, selecione um frame e use “Exportar HTML” no painel de propriedades.'),
     h('div', { class: 'tip' }, h('b', {}, 'Anexar contexto'), 'Arraste qualquer arquivo (HTML, PDF, imagens, código, CSV…) para o compositor, cole com ⌘V no campo ou anexe pelo +.')));
 }
-// While agents run, Enter queues the message (sent when they finish) and ⌘Enter steers: stops the turn and sends it now.
+// While agents run, Enter queues the message (sent when they finish) and ⌘Enter steers: it goes into the running turn
+// (Claude, Codex) or restarts it with what it was doing (the rest).
 // `sending`: posted but not started yet, so a second Enter can't race it. `paused`: Stop holds the queue until the next send.
 // `queue` belongs to the conversation on screen: switching chats saves it and restores the other chat's queue.
 let busy = 0, sending = false, paused = false, queue = [], currentChatId = null, currentGroup = null, currentPinned = false, loadingChat = false;
@@ -1742,7 +1743,8 @@ function sendPrompt(prompt, shown = prompt, attached = [], skillNames = [], cont
   logUser(shown, skillNames, images, files, context);
   $('#handoff-pending').replaceChildren(); // it goes with this message
   const p = pref();
-  post('/chat', { provider: p.provider, model: p.model, effort: p.effort, prompt, shown, context, images: images.map((i) => i.data), files: files.map(({ name, data }) => ({ name, data })), skills: skillNames, steer, ...agentsPref(), ...designPref() });
+  post('/chat', { provider: p.provider, model: p.model, effort: p.effort, prompt, shown, context, images: images.map((i) => i.data), files: files.map(({ name, data }) => ({ name, data })), skills: skillNames, steer, ...agentsPref(), ...designPref() })
+    .then((r) => r.text()).then((r) => { if (r === 'steered') sending = false, flushQueue(); }); // it went into the running turn: no new run will start
   setConversationName(shown.slice(0, 40));
 }
 // Design-tool health: the design tools are a separate MCP process that the agent's CLI spawns. When it does not come
