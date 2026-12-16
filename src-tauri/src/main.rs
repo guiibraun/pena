@@ -395,6 +395,12 @@ async fn pick_fig(app: AppHandle, webview: Webview) -> Option<PathBuf> {
     app.dialog().file().add_filter("Figma", &["fig"]).set_parent(&webview.window()).blocking_pick_file()?.into_path().ok()
 }
 
+// Componentes › Bibliotecas: a .pen to link as a library; the page stores it relative to the open file.
+#[tauri::command]
+async fn pick_lib(app: AppHandle, webview: Webview) -> Option<PathBuf> {
+    pen_dialog(&app).set_parent(&webview.window()).blocking_pick_file()?.into_path().ok()
+}
+
 // File > Export selection: the page renders, we ask where to save.
 #[tauri::command]
 async fn save_export(app: AppHandle, webview: Webview, data: String, name: String, ext: String) -> Result<(), String> {
@@ -605,7 +611,7 @@ fn start_server(app: &AppHandle, file: Option<&Path>) -> Result<(String, Child),
 fn create_window(app: &AppHandle) -> Result<(), String> {
     let config = serde_json::from_value(serde_json::json!({
         "label": "main", "title": "Pena", "width": 1500, "height": 950,
-        "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 18, "y": 15 },
+        "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 18, "y": 24 },
     })).map_err(|e| e.to_string())?;
     let w = WindowBuilder::from_config(app, &config).and_then(|b| b.background_color(tauri::window::Color(0x18, 0x18, 0x1b, 0xff)).build()).map_err(|e| e.to_string())?;
     let bar = WebviewBuilder::new("tabbar", WebviewUrl::App("tabbar.html".into()))
@@ -741,7 +747,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![pick_pen, pick_fig, save_export, open_path, get_language_preference, set_locale, tab])
+        .invoke_handler(tauri::generate_handler![pick_pen, pick_fig, pick_lib, save_export, open_path, get_language_preference, set_locale, tab])
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .setup(move |app| {
             let h = app.handle().clone();

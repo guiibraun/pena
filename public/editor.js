@@ -72,6 +72,37 @@ const rootIdOf = (path, index = indexNodes(doc)) => {
 
 // Library components (`alias:id`) live in the file the alias imports; editing them means opening that file.
 const libFile = (id) => doc.imports?.[id.split(':')[0]] ?? 'a biblioteca';
+// Linking a library by hand (Componentes › Bibliotecas): `imports[alias] = path relative to this file`, like pen.dev.
+const relPath = (from, to) => {
+  const a = from.replaceAll('\\', '/').split('/').slice(0, -1), b = to.replaceAll('\\', '/').split('/');
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/');
+};
+async function setImports(imports) {
+  await commit(() => { Object.keys(imports).length ? (doc.imports = imports) : delete doc.imports; });
+  await loadImportsFor(doc);
+  update(new Set(), { full: true });
+  renderComponents();
+}
+function linkLibrary(path) {
+  if (!path || path === docFile) return;
+  const base = path.split(/[\\/]/).pop().replace(/\.pen$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lib';
+  let alias = base;
+  for (let i = 2; doc.imports?.[alias]; i++) alias = `${base}${i}`;
+  return setImports({ ...doc.imports, [alias]: relPath(docFile, path) });
+}
+async function pickLibrary(anchor) {
+  const { recents = [], drafts = [] } = await fetch('/api/recent').then((r) => r.json()).catch(() => ({}));
+  const linked = new Set(Object.values(doc.imports ?? {}).map((rel) => joinPath(docFile.replaceAll('\\', '/'), rel)));
+  const files = [...new Map([...recents, ...drafts].map((d) => [d.path, d])).values()].filter((d) => d.path !== docFile && !linked.has(d.path.replaceAll('\\', '/').replace(/^\//, '')));
+  menu(anchor, [
+    window.__TAURI__ && { label: 'Escolher arquivo .pen…', icon: 'folder-open', run: async () => linkLibrary(await __TAURI__.core.invoke('pick_lib')) },
+    files.length && { head: 'Arquivos recentes' },
+    ...files.slice(0, 12).map((d) => ({ label: d.name.replace(/\.pen$/i, ''), raw: true, icon: 'file', run: () => linkLibrary(d.path) })),
+    !window.__TAURI__ && !files.length && { head: 'Abra o design system uma vez para ele aparecer aqui' },
+  ].filter(Boolean));
+}
 function openLib(id) {
   const file = docFile.replaceAll('\\', '/'), path = (file.startsWith('/') ? '/' : '') + joinPath(file, libFile(id));
   if (window.__TAURI__) return __TAURI__.core.invoke('open_path', { path });
@@ -168,9 +199,12 @@ function applyEntry(entry) {
 }
 function restore(from, to) {
   if (!from.length) return;
+  const imports = JSON.stringify(doc.imports ?? {});
   const { back, dirty, full } = applyEntry(from.pop());
   markUnsaved(dirty, full, back.order);
   pushBounded(to, back);
+  // undoing a library link: load (or drop) the libraries before drawing
+  if (JSON.stringify(doc.imports ?? {}) !== imports) return loadImportsFor(doc).finally(() => { update(dirty, { full: true }); renderComponents(); scheduleSave(); });
   update(dirty, { full });
   scheduleSave();
 }
@@ -1155,7 +1189,13 @@ async function insertInstance(comp) {
 function renderComponents() {
   if (!$('#pane-components').classList.contains('on')) return;
   const list = components();
+  const libs = Object.entries(doc.imports ?? {});
   $('#components').replaceChildren(
+    h('div', { class: 'lib-head' }, h('b', {}, 'Bibliotecas'), h('button', { class: 'btn icon', title: 'Vincular biblioteca (.pen)', onclick: (e) => pickLibrary(e.currentTarget) }, ic('plus'))),
+    ...libs.map(([alias, rel]) => h('div', { class: 'comp-card', title: rel, 'data-i18n-ignore-attrs': true, onclick: () => openLib(`${alias}:`) },
+      ic('library'), h('span', { 'data-i18n-ignore': true }, rel.split('/').pop().replace(/\.pen$/, '')), h('small', { 'data-i18n-ignore': true }, alias === rel.split('/').pop().replace(/\.pen$/, '').toLowerCase() ? '' : alias),
+      h('button', { class: 'btn icon', title: 'Remover biblioteca', onclick: (e) => { e.stopPropagation(); const { [alias]: _, ...rest } = doc.imports; setImports(rest); } }, ic('x')))),
+    h('div', { class: 'lib-head' }, h('b', {}, 'Componentes')),
     ...(list.length ? list.map((c) => h('div', { class: 'comp-card', onclick: () => { select(c.id); fitSelection(); } },
       ic('component'), h('span', { 'data-i18n-ignore': true }, c.name ?? c.id), h('small', {}, `${countInstances(c.id)} inst.`),
       h('button', { class: 'btn icon', title: 'Inserir instância', onclick: (e) => { e.stopPropagation(); insertInstance(c); } }, ic('plus'))))
