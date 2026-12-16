@@ -126,11 +126,13 @@
   .group-card.empty { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; text-align: left; color: var(--muted); font-size: 12px; cursor: pointer; background: none; border: 1px dashed var(--line); border-radius: 10px; }
   .group-card.empty:hover { background: var(--hover); border-color: transparent; color: var(--fg-strong); }
   #log { flex: 1; overflow: auto; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  #log > * { flex-shrink: 0; min-width: 0; }
   .msg { white-space: pre-wrap; line-height: 1.5; color: var(--fg-strong); font-size: 13px; overflow-wrap: anywhere; }
   .msg.text, .msg.user { position: relative; }
-  .copy-msg { position: absolute; top: 2px; right: 2px; display: none; padding: 4px; border: 0; border-radius: 6px; background: var(--island); color: var(--muted); cursor: pointer; }
+  .copy-msg { position: absolute; top: 2px; right: 2px; z-index: 2; display: none; padding: 4px; border: 0; border-radius: 6px; background: var(--island); color: var(--muted); font-size: 11px; line-height: 1; white-space: nowrap; cursor: pointer; }
   .copy-msg:hover { color: var(--fg-strong); background: var(--hover); }
-  .msg:hover > .copy-msg { display: flex; }
+  .msg:hover > .copy-msg, .copy-msg.feedback { display: flex; align-items: center; gap: 4px; }
+  .copy-msg.feedback { padding: 4px 6px; color: var(--fg-strong); }
   .msg.streaming > .copy-msg { display: none; }
   .msg.user { align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 14px; background: var(--input-soft); }
   .msg.tool { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: normal; }
@@ -160,8 +162,11 @@
   .row input { all: unset; user-select: text; -webkit-user-select: text; flex: 1; background: var(--input); border-radius: 4px; padding: 0 4px; color: var(--fg-strong); }
 
   #composer { position: fixed; left: calc(16px + var(--side-w)); bottom: 8px; width: var(--chat-w); min-height: 91px; display: flex; flex-direction: column; z-index: 5; }
-  #attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
-  #attachments:empty { display: none; }
+  .prompt-line { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 5px; padding: 10px 14px 0; min-height: 38px; max-height: 50vh; overflow: auto; cursor: text; }
+  #attachments { display: contents; }
+  .prompt-line .att > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .att > .ic, .att > button { flex: none; }
+  .msg.files .att { white-space: normal; overflow-wrap: anywhere; }
   #handoff-pending { padding: 10px 12px 0; } #handoff-pending:empty { display: none; }
   #mcp-banner { display: flex; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 7px 8px 7px 10px; border-radius: 8px; background: #ef444414; box-shadow: inset 0 0 0 1px #ef444466; color: #fca5a5; font-size: 12px; }
   #mcp-banner:empty { display: none; }
@@ -176,10 +181,12 @@
   #queue .q { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; }
   #queue .q span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #queue .q button { all: unset; cursor: pointer; display: grid; padding: 3px; border-radius: 4px; } #queue .q button:hover { color: var(--fg-strong); }
-  .msg.files { align-self: flex-end; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; background: none; padding: 0; }
-  .att { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; }
+  .msg.files { align-self: flex-end; max-width: 100%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; background: none; padding: 0; }
+  .att { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 3px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; }
   .att button { all: unset; cursor: pointer; display: grid; }
-  #prompt { flex: 1 0 auto; min-height: 38px; max-height: 50vh; padding: 12px 14px 0; border: 0; background: none; resize: none; outline: none; color: var(--fg-strong); }
+  #prompt { flex: 1 1 12ch; min-width: 12ch; min-height: 24px; line-height: 24px; padding: 0; border: 0; background: none; resize: none; outline: none; overflow: hidden; color: var(--fg-strong); }
+  #prompt.multiline { flex-basis: 100%; }
+  #attachments:not(:empty) + #prompt::placeholder { color: transparent; }
   #prompt::placeholder { color: #8a8a93; }
   #composer .grip { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; z-index: 1; }
   #composer .grip::after { content: ''; position: absolute; left: 50%; top: 5px; width: 32px; height: 3px; margin-left: -16px; border-radius: 2px; background: var(--line); opacity: 0; transition: opacity 0.15s; }
@@ -366,8 +373,10 @@
   <div id="mcp-banner"></div>
   <div id="handoff-pending"></div>
   <div id="queue"></div>
-  <div id="attachments"></div>
-  <textarea id="prompt" rows="1" placeholder="Desenhe qualquer coisa… (/ para skills)"></textarea>
+  <div class="prompt-line">
+    <div id="attachments"></div>
+    <textarea id="prompt" rows="1" placeholder="Desenhe qualquer coisa… (/ para skills)"></textarea>
+  </div>
   <div class="bar">
     <button class="btn" id="attach" title="Anexar arquivos (qualquer tipo)" data-icon="plus"></button>
     <div class="grow"></div>

@@ -6,3 +6,4 @@ examples/exports
 .env
 native/*/target
 native/*/target-*
+.claude

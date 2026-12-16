@@ -1439,8 +1439,10 @@ const FORMATS = [['PNG', 'png'], ['JPEG', 'jpeg'], ['WebP', 'webp'], ['SVG', 'sv
 $('#export-btn').onclick = (e) => {
   const id = selected ?? expanded[0]?.id;
   if (!id) return toast('Nada para exportar');
-  // .fig without a selection: the whole document
-  menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' && !selected ? `${label} — documento inteiro` : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
+  // .fig without a selection: the whole document; with several selected: all of them in one file
+  const n = selection().length;
+  const figNote = !selected ? ' — documento inteiro' : n > 1 ? ` — ${n} camadas` : '';
+  menu(e.currentTarget, [{ head: `Exportar “${info(id).node.name ?? id}”` }, ...FORMATS.map(([label, f]) => ({ label: f === 'fig' ? label + figNote : label, run: () => download(f === 'fig' ? selected : id, f) }))], { align: 'right' });
 };
 // Right-click anywhere on the canvas: copy/paste, the link for agents, export, and a chat about the selection.
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); selectionMenu(e, true); });
@@ -1493,7 +1495,7 @@ $('#preview').onclick = async () => {
 
 // ---------------------------------------------------------------- export (also used by agents: TakeScreenshot/Export)
 export async function exportNode(id, format, { scale = 2, quality = 92, includeHtmlScaffold = true, includeLayerNames = true, includeLayerIds = false } = {}) {
-  if (format === 'fig') return exportFig(id ? [scene.node(id)] : scene.roots);
+  if (format === 'fig') return exportFig(id ? (isSel(id) ? selection() : [id]).map((i) => scene.node(i)) : scene.roots);
   const sn = scene?.node(id), hit = info(id);
   if (!sn || !hit) throw new Error(`Node not found on canvas: ${id}`);
   const [w, hh] = sn.dims();
@@ -1660,8 +1662,9 @@ function renderAttachments() {
   $('#attachments').replaceChildren(
     ...skills.map((s, i) => h('span', { class: 'att skill', title: s.description, 'data-i18n-ignore-attrs': true }, ic('sparkles', 12), h('span', { 'data-i18n-ignore': true }, s.name), h('button', { onclick: () => { skills.splice(i, 1); renderAttachments(); } }, ic('x', 12)))),
     ...attachments.map((a, i) => h('span', { class: 'att', title: `${a.name} · ${Math.ceil(a.size / 1024)} KB`, 'data-i18n-ignore-attrs': true }, ic(fileIcon(a), 12), h('span', { 'data-i18n-ignore': true }, a.name), h('button', { onclick: () => { attachments.splice(i, 1); renderAttachments(); } }, ic('x', 12)))),
-    ...(selected && ctxOff !== selKey() ? [h('span', { class: 'att', title: 'Seleção atual vai junto com a mensagem' }, ic('frame', 12), extra.size ? `${extra.size + 1} camadas` : h('span', { 'data-i18n-ignore': true }, info(selected)?.node.name ?? selected),
+    ...(selected && ctxOff !== selKey() ? [h('span', { class: 'att', title: 'Seleção atual vai junto com a mensagem' }, ic('frame', 12), h('span', extra.size ? {} : { 'data-i18n-ignore': true }, extra.size ? `${extra.size + 1} camadas` : (info(selected)?.node.name ?? selected)),
       h('button', { title: 'Não enviar a seleção', onclick: () => { ctxOff = selKey(); renderAttachments(); } }, ic('x', 12)))] : []));
+  autoGrow();
 }
 // The selection the user took out of the message (× on its chip); selecting something else brings the chip back.
 let ctxOff = '';
@@ -1673,7 +1676,7 @@ const fileIcon = (a) => (isImage(a) ? 'image' : /\.(html?|css|jsx?|tsx?|json|mjs
 // `files` are names (history) or attachments; `images` are data URLs, or a count when loaded from history.
 function logUser(text, skillNames, images, files, context) {
   chat.newTurn();
-  log('user', skillNames.length ? `${skillNames.map((s) => `/${s}`).join(' ')}\n${text}` : text);
+  log('user', [...skillNames.map((s) => `/${s}`), text].filter(Boolean).join(' '));
   if (Array.isArray(images)) for (const im of images) $('#log').append(h('img', { src: im.data, class: 'msg', style: { alignSelf: 'flex-end', maxWidth: '60%' } }));
   const chips = [
     ...(typeof images === 'number' && images ? [h('span', { class: 'att' }, ic('image', 12), `${images} imagem${images > 1 ? 'ns' : ''}`)] : []),
@@ -1740,21 +1743,40 @@ function submit(steer = false) {
   else sendPrompt(...args, steer);
   $('#prompt').value = ''; attachments = []; skills = []; renderAttachments(); autoGrow();
 }
-// The prompt grows with its text (capped by the CSS max-height); the grip on top sets its resting height, kept across sessions.
-const autoGrow = () => { const t = $('#prompt'); t.style.height = 'auto'; if (t.value) t.style.height = `${t.scrollHeight}px`; };
-const setPromptMin = (px) => { $('#prompt').style.minHeight = px ? `${px}px` : ''; autoGrow(); };
+// The prompt grows with its text (capped by .prompt-line's max-height); the grip on top sets its resting height, kept across sessions.
+const autoGrow = () => {
+  const t = $('#prompt');
+  if (!t.value) { t.classList.remove('multiline'); t.style.height = 'auto'; return; }
+  t.style.height = 'auto';
+  if ($('#attachments').childElementCount && !t.classList.contains('multiline') && (t.value.includes('\n') || t.scrollHeight > 32)) {
+    t.classList.add('multiline');
+    t.style.height = 'auto';
+  }
+  t.style.height = `${t.scrollHeight}px`;
+};
+const setPromptMin = (px) => { $('.prompt-line').style.minHeight = px ? `${px}px` : ''; };
 setPromptMin(Number(localStorage.getItem('pena.promptHeight')) || 0);
 $('#composer-grip').onpointerdown = (e) => {
-  const grip = e.currentTarget, y0 = e.clientY, h0 = $('#prompt').offsetHeight;
+  const grip = e.currentTarget, y0 = e.clientY, h0 = $('.prompt-line').offsetHeight;
   grip.setPointerCapture(e.pointerId); grip.classList.add('drag');
   grip.onpointermove = (m) => setPromptMin(Math.max(38, Math.min(innerHeight / 2, h0 + y0 - m.clientY)));
-  grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; grip.classList.remove('drag'); localStorage.setItem('pena.promptHeight', parseFloat($('#prompt').style.minHeight) || 0); };
+  grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; grip.classList.remove('drag'); localStorage.setItem('pena.promptHeight', parseFloat($('.prompt-line').style.minHeight) || 0); };
 };
 $('#composer-grip').ondblclick = () => { localStorage.removeItem('pena.promptHeight'); setPromptMin(0); };
 // the chat panel ends right above the composer, however tall it gets
 new ResizeObserver(([e]) => document.documentElement.style.setProperty('--composer-h', `${e.target.offsetHeight}px`)).observe($('#composer'));
+let lastPromptW = 0;
+new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== lastPromptW) { lastPromptW = w; autoGrow(); } }).observe($('.prompt-line'));
+$('.prompt-line').addEventListener('click', (e) => { if (!e.target.closest('button')) $('#prompt').focus(); });
 $('#prompt').addEventListener('input', autoGrow);
-$('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e.metaKey || e.ctrlKey); } });
+$('#prompt').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e.metaKey || e.ctrlKey); }
+  else if (e.key === 'Backspace' && !e.target.selectionStart && !e.target.selectionEnd) {
+    if (selected && ctxOff !== selKey()) { ctxOff = selKey(); renderAttachments(); }
+    else if (attachments.length) { attachments.pop(); renderAttachments(); }
+    else if (skills.length) { skills.pop(); renderAttachments(); }
+  }
+});
 $('#send').onclick = () => (busy && !$('#prompt').value.trim() && !attachments.length && !skills.length ? stop() : submit());
 $('#attach').onclick = () => $('#attach-file').click();
 const MAX_FILE = 30 * 1024 * 1024;

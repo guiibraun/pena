@@ -92,7 +92,7 @@ export function slashSkills(textarea, onPick) {
   }
   function render() {
     pop?.remove();
-    const r = textarea.getBoundingClientRect();
+    const r = textarea.parentElement.getBoundingClientRect();
     pop = h('div', { class: 'menu skill-pop', style: { left: `${r.left}px`, bottom: `${innerHeight - r.top + 8}px`, width: `${Math.max(340, r.width)}px`, maxHeight: '340px' } },
       h('div', { class: 'head' }, 'Skills'),
       items.length ? items.map((s, i) => h('button', { class: `item skill${i === active ? ' on' : ''}`, onmousedown: (e) => { e.preventDefault(); pick(s); }, onmouseenter: () => { active = i; mark(); } },
