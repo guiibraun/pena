@@ -1570,7 +1570,7 @@ function encoderPool(signal, wasm) {
     close: () => { all.forEach((w) => w.terminate()); URL.revokeObjectURL(wasm); },
   };
 }
-async function buildSnapshot(ids, { signal, progress, comments: withComments, mode = 'canvas' }) {
+async function buildSnapshot(ids, { signal, thumbnails, progress, comments: withComments, mode = 'canvas' }) {
   await document.fonts.ready;
   const font = await dataUrl(await (await fetch('/fonts/instrument-sans.woff2')).arrayBuffer(), 'font/woff2');
   const wasm = await fetch('/vendor/canvaskit.wasm?full', { signal });
@@ -1590,6 +1590,9 @@ async function buildSnapshot(ids, { signal, progress, comments: withComments, mo
         let raw, b;
         try {
           b = scene.node(id).bounds();
+          if (ids.length > 1 && !thumbnails.get(id) && Math.max(b.w, b.h) > 320) {
+            thumbnails.set(id, await shareImage(id, 320 / Math.max(b.w, b.h)));
+          }
           // very tall pages: stay within what the GPU can draw
           raw = await canvasView.exportImage(scene.node(id), Math.min(scale, 8192 / Math.max(b.w, b.h)), 'raw');
         } catch (e) { pool.release(w); throw e; }
@@ -1601,7 +1604,8 @@ async function buildSnapshot(ids, { signal, progress, comments: withComments, mo
         }).sort((a, b) => b.w * b.h - a.w * a.h);
         jobs.push(pool.encode(w, raw).then(async (bytes) => {
           const src = await dataUrl(bytes, 'image/webp');
-          items[i] = { id, x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '', ...(spots.length ? { links: spots } : {}) };
+          const thumb = ids.length > 1 ? thumbnails.get(id) : null;
+          items[i] = { id, thumb, x: b.x, y: b.y, w: b.w, h: b.h, src, name: info(id)?.node.name ?? '', ...(spots.length ? { links: spots } : {}) };
           size += src.length;
           progress(++done, ids.length);
         }).catch((e) => { failure ??= e; }));
@@ -1610,7 +1614,12 @@ async function buildSnapshot(ids, { signal, progress, comments: withComments, mo
       await Promise.all(jobs);
       if (failure) throw failure;
       if (size > SHARE_LIMIT) continue;
-      const html = snapshotHtml(docName(), items, { font, comments: withComments, mode });
+      let html = snapshotHtml(docName(), items, { font, comments: withComments, mode });
+      if (scale === 1 && new Blob([html]).size > SHARE_LIMIT) {
+        // Keep documents that previously fit the upload limit publishable.
+        for (const item of items) delete item.thumb;
+        html = snapshotHtml(docName(), items, { font, comments: withComments, mode });
+      }
       if (new Blob([html]).size <= SHARE_LIMIT) return html;
     }
     throw new Error('O snapshot passa de 25 MB. Selecione menos telas.');

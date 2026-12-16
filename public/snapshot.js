@@ -34,16 +34,37 @@ function viewer(W, H, screens, opts = {}) {
   const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.flat().filter((k) => k != null && k !== false)); return el; };
 
   // keep the presentation order chosen in Share (flow-ordered or manually reordered)
-  const srcOf = {};
-  world.querySelectorAll('figure').forEach((fig, i) => { if (screens[i]) srcOf[screens[i].id] = fig.querySelector('img')?.src ?? ''; });
+  // Full-size data URLs stay inert until the screen needs detail.
+  const images = [...world.querySelectorAll('figure')].map((fig, i) => {
+    const img = fig.querySelector('img');
+    return { fig, img, screen: screens[i], full: img.dataset.full || img.src, thumb: img.src, detailed: false };
+  });
+  function updateImages() {
+    const vw = innerWidth, vh = innerHeight;
+    const density = Math.min(devicePixelRatio, 2);
+    for (const item of images) {
+      const { fig, img, screen: s, full, thumb } = item;
+      const left = x + s.x * z, top = y + s.y * z;
+      const visible = mode === 'canvas' && left < vw && top < vh + 24 &&
+        left + s.w * z > 0 && top + s.h * z > 0;
+      if (fig.hidden !== !visible) fig.hidden = !visible;
+      if (full === thumb) continue;
+      const detailed = visible && Math.max(s.w, s.h) * z * density > (item.detailed ? 260 : 320);
+      if (detailed !== item.detailed) {
+        item.detailed = detailed;
+        img.src = detailed ? full : thumb;
+      }
+    }
+  }
   const order = screens;
   let mode = initMode === 'present' ? 'present' : 'canvas', slide = 0, pFrame = null, pScale = 1, pTimer = 0;
 
   let x = 0, y = 0, z = 1, lastZ = -1, raf = 0, anim = 0, popW = 320, popH = 200;
   const paint = () => {
     raf = 0;
-    world.style.transform = `translate3d(${x}px,${y}px,0) scale(${z})`;
-    if (z !== lastZ) { lastZ = z; world.style.setProperty('--z', z); level.textContent = `${Math.round(z * 100)}%`; }
+    updateImages();
+    world.style.transform = `translate(${x}px,${y}px) scale(${z})`;
+    if (z !== lastZ) { lastZ = z; world.style.setProperty('--z', z); level.textContent = `${z < 0.01 ? (z * 100).toFixed(2) : Math.round(z * 100)}%`; }
     place(false);
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
@@ -61,18 +82,21 @@ function viewer(W, H, screens, opts = {}) {
     anim = requestAnimationFrame(step);
   };
   const sideW = () => (innerWidth > 640 && document.querySelector('aside:not(.off)') ? 340 : 0);
+  const fitScale = () => Math.min(1, Math.max(1, innerWidth - sideW() - 96) / W, Math.max(1, innerHeight - BAR - 128) / H);
+  // Wide boards may start below 2%. The first pinch must stay continuous from fit.
+  const clampZoom = (value) => value >= 0.02 ? Math.min(8, value) : Math.max(Math.min(0.02, fitScale()), value);
   const fit = (animate = false) => {
     const vw = innerWidth - sideW();
-    const tz = Math.min(1, (vw - 96) / W, (innerHeight - BAR - 128) / H);
+    const tz = fitScale();
     go((vw - W * tz) / 2, BAR + (innerHeight - BAR - H * tz) / 2, tz, animate);
   };
   const zoom = (f, cx = innerWidth / 2, cy = innerHeight / 2) => {
     stopAnim();
-    const next = Math.min(8, Math.max(0.02, z * f)), k = next / z;
+    const next = clampZoom(z * f), k = next / z;
     x = cx - (cx - x) * k; y = cy - (cy - y) * k; z = next; schedule();
   };
   const zoomTo = (f, cx = innerWidth / 2, cy = innerHeight / 2) => {
-    const next = Math.min(8, Math.max(0.02, z * f)), k = next / z;
+    const next = clampZoom(z * f), k = next / z;
     go(cx - (cx - x) * k, cy - (cy - y) * k, next, true);
   };
   const pan = (dx, dy) => { stopAnim(); x += dx; y += dy; schedule(); };
@@ -106,7 +130,7 @@ function viewer(W, H, screens, opts = {}) {
       },
     }));
     const frame = h('div', { className: 'pframe' },
-      h('img', { src: srcOf[s.id] ?? '', alt: s.name, draggable: false }),
+      h('img', { src: images[slide].full, alt: s.name, draggable: false }),
       ...spots);
     frame.onclick = (e) => {
       if (e.target.closest('.pin')) return;
@@ -134,6 +158,9 @@ function viewer(W, H, screens, opts = {}) {
     $('m-present').classList.toggle('on', pres); $('m-present').setAttribute('aria-selected', String(pres));
     stage.hidden = !pres; pnav.hidden = !pres;
     if (pres) {
+      stopAnim();
+      pts.clear();
+      updateImages();
       if (hasComments && open) {
         const c = all.find((k) => k.id === open);
         const ti = c?.screen ? order.findIndex((k) => k.id === c.screen) : -1;
@@ -141,6 +168,8 @@ function viewer(W, H, screens, opts = {}) {
         if (ti < 0) close();
       } else showSlide(slide);
     } else {
+      stage.replaceChildren();
+      pFrame = null;
       fit(false);
       if (hasComments) renderPins();
     }
@@ -204,7 +233,7 @@ function viewer(W, H, screens, opts = {}) {
 
   // reveal smoothly once framed & images decoded (no unzoomed first-paint flash)
   const reveal = () => {
-    const imgs = [...world.querySelectorAll('img')].map((i) => i.decode?.().catch(() => {}));
+    const imgs = [...document.querySelectorAll('#stage img, #w figure:not([hidden]) img')].map((i) => i.decode?.().catch(() => {}));
     Promise.race([Promise.all(imgs), new Promise((r) => setTimeout(r, 180))]).then(() => requestAnimationFrame(() => {
       world.classList.add('ready');
       if (loader) { loader.classList.add('out'); setTimeout(() => loader.remove(), reduced() ? 0 : 220); }
@@ -458,7 +487,7 @@ function viewer(W, H, screens, opts = {}) {
 export function snapshotHtml(title, items, { font, comments = false, mode = 'canvas' } = {}) {
   const left = Math.min(...items.map((i) => i.x)), top = Math.min(...items.map((i) => i.y));
   const W = Math.max(...items.map((i) => i.x + i.w)) - left, H = Math.max(...items.map((i) => i.y + i.h)) - top;
-  const screens = items.map((i) => `<figure style="left:${i.x - left}px;top:${i.y - top}px;width:${i.w}px;height:${i.h}px"><figcaption>${esc(i.name)}</figcaption><img src="${esc(i.src)}" alt="${esc(i.name)}" draggable="false"></figure>`).join('\n');
+  const screens = items.map((i) => `<figure style="left:${i.x - left}px;top:${i.y - top}px;width:${i.w}px;height:${i.h}px"><figcaption>${esc(i.name)}</figcaption><img decoding="async" src="${esc(i.thumb || i.src)}"${i.thumb ? ` data-full="${esc(i.src)}"` : ''} alt="${esc(i.name)}" draggable="false"></figure>`).join('\n');
   // JSON inside <script>: no "</script>" can close it early
   const meta = JSON.stringify(items.map((i) => ({ id: String(i.id), name: i.name, x: i.x - left, y: i.y - top, w: i.w, h: i.h, ...(i.links?.length ? { links: i.links } : {}) }))).replace(/</g, '\\u003c');
   const opts = JSON.stringify({ comments: Boolean(comments), ox: left, oy: top, mode: mode === 'present' ? 'present' : 'canvas' });
@@ -493,7 +522,7 @@ body.adding{cursor:crosshair}
 @keyframes sp{to{transform:rotate(360deg)}}
 #v{position:fixed;inset:0;overflow:hidden}
 body.presenting #v,body.presenting nav{display:none}
-#w{position:absolute;top:0;left:0;transform-origin:0 0;will-change:transform;opacity:0}
+#w{position:absolute;top:0;left:0;transform-origin:0 0;opacity:0}
 #w.ready{opacity:1;transition:opacity 200ms var(--ease)}
 figure{position:absolute;margin:0}
 img{display:block;width:100%;height:100%;user-select:none}

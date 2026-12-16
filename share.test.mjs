@@ -126,6 +126,9 @@ try {
   const html = snapshotHtml('A <b> "t"', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:image/webp;base64,AA==', name: '"><script>x</script>' }]);
   assert.ok(!html.includes('<script>x') && html.includes('left:0px;top:0px') && html.includes('"comments":false') && html.includes('"ox":-10,"oy":5') && html.includes('id="loader"') && html.includes('id="stage"') && !html.includes('id="pop"'), html);
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); // the serialized viewer must parse
+  const preview = snapshotHtml('Board', [{ id: 'a', name: 'A', x: 0, y: 0, w: 1440, h: 1440, thumb: 'data:,small', src: 'data:,original' }]);
+  assert.match(preview, /<img [^>]*src="data:,small" data-full="data:,original"/);
+  assert.equal(preview.split('data:,original').length, 2, 'store full resolution only once, outside the initial img src');
   const withComments = snapshotHtml('t', [{ id: 's1', x: -10, y: 5, w: 100, h: 50, src: 'data:,', name: '</script><b>', links: [{ x: 10, y: 10, w: 20, h: 20, target: 's2', name: 'Próxima' }] }], { comments: true, mode: 'present' });
   const script = withComments.match(/<script>([\s\S]*)<\/script>/)[1];
   assert.ok(withComments.includes('id="pop"') && !withComments.includes('💬') && !withComments.includes('✚') && !script.includes('</script><b>') && script.includes('"x":0,"y":0') && script.includes('"mode":"present"') && script.includes('"target":"s2"'), 'comment data cannot close the script and includes presentation mode/links');

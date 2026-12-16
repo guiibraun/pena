@@ -184,6 +184,7 @@ export async function openShare({ name, screens, checked, thumb, build, toast, o
       const comments = state.commentsReady && allowComments;
       const html = await build(ordered.filter((c) => picked.has(c.s.id)).map((c) => c.s.id), {
         signal: ctl.signal, comments, mode,
+        thumbnails: new Map(ordered.map(({ s, img }) => [s.id, img.getAttribute('src')])),
         progress: (done, total) => { bar.max = total; bar.value = done; step.textContent = `${done} de ${total} telas prontas`; },
       });
       ctl.signal.throwIfAborted();
