@@ -162,7 +162,7 @@ async function statusOf(acc) {
       detail: !av.ok ? 'Antigravity não encontrado (instale em antigravity.google)' : am.ok && models.length ? null : am.err || 'Não está logado no Antigravity',
     };
   }
-  const [ov, os_] = await Promise.all([run(OPENCODE_BIN, ['--version']), run(OPENCODE_BIN, ['auth', 'list'])]);
+  const [ov, os_] = await Promise.all([run(OPENCODE_BIN, ['--version']), run(OPENCODE_BIN, ['auth', 'list', '--standalone'])]);
   // `opencode auth list` prints one "Name  Account  status" line per credential, columns padded with spaces
   const ocCreds = os_.out.replace(/\x1b\[[0-9;]*m/g, '').split('\n').filter((l) => /\S\s{2,}\S/.test(l)).map((l) => l.trim().split(/\s{2,}/)[0]);
   return {
@@ -210,7 +210,7 @@ export async function probe(id) {
       try { return { status: 'connected', model: (await handshake(acp)).tier, ms: Date.now() - started }; } finally { acp.close(); }
     }
     if (acc.provider === 'opencode') {
-      const r = await run(OPENCODE_BIN, ['run', '--format', 'json', 'Reply with the single word OK.'], 90000, { env });
+      const r = await run(OPENCODE_BIN, ['run', '--standalone', '--format', 'json', 'Reply with the single word OK.'], 90000, { env });
       const ev = r.out.split('\n').map((l) => { try { return JSON.parse(l); } catch { return {}; } });
       const reply = ev.find((e) => e.type === 'text')?.part?.text;
       const err = ev.find((e) => e.type === 'error')?.error;
@@ -232,7 +232,7 @@ export async function probe(id) {
 export function openLoginTerminal(id = 'claude') {
   const acc = accountOf(id);
   if (!acc) throw new Error('Conta desconhecida');
-  const [bin, ...args] = acc.provider === 'claude' ? [CLAUDE_BIN] : acc.provider === 'opencode' ? [OPENCODE_BIN, 'auth', 'login'] : acc.provider === 'agy' ? [AGY_BIN, 'acp', '--login'] : [CODEX_BIN, 'login'];
+  const [bin, ...args] = acc.provider === 'claude' ? [CLAUDE_BIN] : acc.provider === 'opencode' ? [OPENCODE_BIN, 'auth', 'login', '--standalone'] : acc.provider === 'agy' ? [AGY_BIN, 'acp', '--login'] : [CODEX_BIN, 'login'];
   const envs = Object.entries(acc.env);
   for (const dir of Object.values(acc.env)) fs.mkdirSync(dir, { recursive: true }); // Codex refuses a CODEX_HOME that doesn't exist
   // Windows: a new console window (start "title" cmd /k "<cmd>"), quoted verbatim since cmd has its own rules

@@ -108,7 +108,14 @@ const status = (p, probe) =>
 
 async function agentsPage() {
   cache.providers = await api('/api/settings/providers');
-  cache.models ??= await api('/models').catch(() => ({}));
+  // the list shows right away: /models can take 20 s, so the model names fill in when it answers
+  const loading = cache.models ? null : api('/models').catch(() => ({})).then((m) => (cache.models = m));
+  const subtitle = (id, p) => {
+    const models = (cache.models?.[id] ?? []).filter((m) => m.id !== 'default').map((m) => m.name);
+    return p.installed && !p.connected ? h('small', {}, 'Faça login no terminal')
+      : models.length ? h('small', { 'data-i18n-ignore': true }, models.slice(0, 4).join(' · '))
+        : h('small', {}, p.connected ? 'Modelos da sua conta' : '—');
+  };
   const mark = h('span', { class: 'st-mark' }, brand(ACCOUNT_PROVIDERS[0][0]));
   const provider = h('select', { onchange: () => mark.replaceChildren(brand(provider.value)) }, ...ACCOUNT_PROVIDERS.map(([id, name]) => h('option', { value: id }, name)));
   const name = h('input', { placeholder: 'Trabalho' });
@@ -126,14 +133,13 @@ async function agentsPage() {
   return [
     h('p', { class: 'st-lead' }, 'Conecte as contas que você já usa neste computador. O Pena usa o login de cada provedor, sem precisar de uma chave de API.'),
     section_('Contas', null, h('div', { class: 'st-list' }, Object.entries(cache.providers).map(([id, p]) => {
-      const models = (cache.models[id] ?? []).filter((m) => m.id !== 'default').map((m) => m.name);
+      const sub = subtitle(id, p);
+      loading?.then(() => sub.replaceWith(subtitle(id, p)));
       return h('button', { class: 'st-item', onclick: () => { detail = id; render(); } },
         brand(p.provider),
         h('span', { class: 'st-text' },
           h('b', { 'data-i18n-ignore': true }, accountName(p)),
-          p.installed && !p.connected ? h('small', {}, 'Faça login no terminal')
-            : models.length ? h('small', { 'data-i18n-ignore': true }, models.slice(0, 4).join(' · '))
-              : h('small', {}, p.connected ? 'Modelos da sua conta' : '—')),
+          sub),
         status(p, cache.probe?.[id]),
         ic('chevron-right'));
     }))),
@@ -149,6 +155,7 @@ async function agentsPage() {
 
 async function providerDetail(id) {
   cache.providers ??= await api('/api/settings/providers');
+  cache.models ??= await api('/models').catch(() => ({}));
   const p = cache.providers[id];
   const models = (cache.models?.[id] ?? []).filter((m) => m.id !== 'default');
   const probe = cache.probe?.[id];
